@@ -9,8 +9,7 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyFloat, PyInt, PyString,
-    PyTime, PyTimeAccess,
+    PyDate, PyDateAccess, PyDateTime, PyFloat, PyInt, PyString, PyTime, PyTimeAccess,
 };
 
 const NS_DAY: i128 = 86_400_000_000_000;
@@ -25,14 +24,10 @@ pub(crate) enum ScalarClass {
     Integer,
     Float,
     Text,
-    Bytes,
     Date,
     Time,
     NumpyDate,
     NumpyDuration,
-    Timedelta,
-    Delta,
-    FloatProtocol,
     Other,
 }
 
@@ -61,18 +56,48 @@ pub(crate) fn stable_default(value: Option<&Bound<'_, PyAny>>) -> bool {
 
 pub(crate) use crate::py_ffi::has_index;
 
-use crate::py_ffi::has_float;
+/// Reject byte containers before an outer iterator can split them into ticks.
+pub(crate) fn reject_binary_buffer(value: &Bound<'_, PyAny>) -> PyResult<()> {
+    if crate::numeric::is_binary_buffer(value) {
+        return Err(crate::error_context::type_error(
+            "byte buffers are not date inputs",
+        ));
+    }
+    Ok(())
+}
+
+/// Query immutable default month/weekday vocabulary, without Python Configs.
+#[inline]
+pub(crate) fn lookup_selector(py: Python<'_>, token: &str, weekday: bool) -> PyResult<i32> {
+    let value = lookup_default_name(token, weekday);
+    if value < 0 {
+        Err(crate::error_context::value_error(format!(
+            "unknown {} name {}",
+            if weekday { "weekday" } else { "month" },
+            crate::error_context::text_preview(py, token)?,
+        )))
+    } else {
+        Ok(value)
+    }
+}
+
+/// Query the shared immutable default vocabulary without converting each name.
+pub(crate) fn lookup_default_name(token: &str, weekday: bool) -> i32 {
+    crate::parser::config::default_calendar_name(token, weekday)
+}
 
 /// Decode stored selector text before any automatic UTF-8 extraction.
 pub(crate) fn lookup_selector_py(text: &Bound<'_, PyString>, weekday: bool) -> PyResult<i32> {
     // Leave the location unset until the caller knows the actual row.
     match text.to_str() {
-        Ok(token) => crate::pydt::lookup_selector(text.py(), token, weekday),
+        Ok(token) => lookup_selector(text.py(), token, weekday),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
-            Err(crate::error_context::value_error(format!(
+            let translated = crate::error_context::value_error(format!(
                 "name {} contains an unpaired surrogate",
                 crate::error_context::unicode_preview(text)?,
-            )))
+            ));
+            translated.set_cause(text.py(), Some(error));
+            Err(translated)
         }
         Err(error) => Err(error),
     }
@@ -86,8 +111,6 @@ impl ScalarClass {
             Ok(Self::Bool)
         } else if value.is_instance_of::<PyString>() {
             Ok(Self::Text)
-        } else if value.is_instance_of::<PyBytes>() || value.is_instance_of::<PyByteArray>() {
-            Ok(Self::Bytes)
         } else if value.is_instance_of::<PyInt>() {
             Ok(Self::Integer)
         } else if crate::numeric::supported_float(value) {
@@ -96,16 +119,10 @@ impl ScalarClass {
             Ok(Self::Date)
         } else if value.is_instance_of::<PyTime>() {
             Ok(Self::Time)
-        } else if value.is_instance_of::<PyDelta>() {
-            Ok(Self::Timedelta)
-        } else if value.is_instance_of::<crate::delta::Delta>() {
-            Ok(Self::Delta)
         } else if crate::numpy_scalar::is_datetime(value)? {
             Ok(Self::NumpyDate)
         } else if crate::numpy_scalar::duration_ticks(value)?.is_some() {
             Ok(Self::NumpyDuration)
-        } else if has_float(value) {
-            Ok(Self::FloatProtocol)
         } else {
             Ok(Self::Other)
         }
@@ -116,6 +133,7 @@ impl InputRole {
     /// Decide the input shape without running __iter__, __index__, or __float__.
     pub(crate) fn scalar(self, value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
         use ScalarClass::*;
+        reject_binary_buffer(value)?;
         if column {
             return Ok(false);
         }
@@ -135,21 +153,12 @@ impl InputRole {
         let class = ScalarClass::read(value)?;
         let inherent_scalar = match class {
             Missing | Bool | Integer | Float | Text => true,
-            Bytes => matches!(
-                self,
-                Self::Component | Self::IntegerFactory | Self::DateFactory | Self::NumericEpoch
-            ),
             Date | NumpyDate => matches!(
                 self,
                 Self::DateFactory | Self::DateTarget | Self::Combine | Self::NumericEpoch
             ),
-            Time => {
-                matches!(self, Self::Combine)
-                    || matches!(self, Self::NumericEpoch) && has_float(value)
-            }
+            Time => matches!(self, Self::Combine),
             NumpyDuration => matches!(self, Self::NumericEpoch),
-            Timedelta | Delta => matches!(self, Self::NumericEpoch) && has_float(value),
-            FloatProtocol => matches!(self, Self::NumericEpoch),
             Other => false,
         };
         // A real index slot qualifies the shape in every role, including
@@ -165,10 +174,10 @@ pub(crate) fn iso_output_options<'a>(
     invalid_timespec: &'static str,
 ) -> PyResult<(&'a str, u8)> {
     let separator = if let Some(value) = separator {
-        value
+        let text = value
             .cast::<PyString>()
-            .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?
-            .to_str()?
+            .map_err(|_| crate::error_context::type_error("sep must be one Unicode character"))?;
+        crate::error_context::argument_text(text, "sep")?
     } else {
         "T"
     };
@@ -178,10 +187,10 @@ pub(crate) fn iso_output_options<'a>(
         ));
     }
     let timespec = if let Some(value) = timespec {
-        value
+        let text = value
             .cast::<PyString>()
-            .map_err(|_| crate::error_context::type_error("timespec must be a string"))?
-            .to_str()?
+            .map_err(|_| crate::error_context::type_error("timespec must be a string"))?;
+        crate::error_context::argument_text(text, "timespec")?
     } else {
         "auto"
     };
@@ -231,8 +240,10 @@ pub(crate) fn finish_text<P: Policy>(
         Zone::Naive
     } else if let Some(region) = parsed.region {
         let object = region.object.as_ref().ok_or_else(|| {
-            crate::error_context::value_error(
-                "the registered region is unavailable in this environment",
+            crate::error_context::domain(
+                py,
+                "ParseError",
+                "the registered region is unavailable in this environment".to_owned(),
             )
         })?;
         Zone::Object(object.clone_ref(py))
@@ -301,6 +312,18 @@ pub(crate) fn date_missing(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(false)
 }
 
+/// A floating extension column can yield integer fill values. Its physical
+/// dtype still excludes every non-missing value from integer-only roles.
+pub(crate) fn floating_missing<T>(value: &Bound<'_, PyAny>) -> PyResult<Option<T>> {
+    if date_missing(value)? {
+        Ok(None)
+    } else {
+        Err(crate::error_context::type_error(
+            "requires integer index values, not floats",
+        ))
+    }
+}
+
 /// Named source roles share ordinary field reading, not public constructors.
 #[derive(Clone, Copy)]
 pub(crate) enum DateSource {
@@ -348,7 +371,6 @@ pub(crate) fn named_date(
         ignoretz: replace || matches!(kind, DateSource::Date),
         isoformat: true,
         strict: false,
-        iso_only: false,
         cfg: None,
         input_unit: Unit::Second,
     };
@@ -525,6 +547,14 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             }
             return epoch::numpy_ticks(ticks, code, multiplier).map(|p| Some((p, false)));
         }
+        if let Some(value) = crate::numeric::try_float_value(item)? {
+            if value.is_nan() {
+                return Ok(None);
+            }
+            return Err(crate::error_context::type_error(
+                "numeric construction requires integer ticks; use fromseconds for floating seconds",
+            ));
+        }
         if item.is_instance_of::<PyInt>() || has_index(item) {
             let ticks = crate::numeric::index_i64(item)?;
             self.unit = self.unit.max(numeric);
@@ -534,33 +564,6 @@ impl<'a, 'py, const SENTINEL: bool> Reader<'a, 'py, SENTINEL> {
             return Ok(Some((
                 Parsed {
                     nanos: i128::from(ticks) * numeric.nanos(),
-                    unit: numeric,
-                    zone: Zone::Naive,
-                },
-                true,
-            )));
-        }
-        if let Some(value) = crate::numeric::try_float_value(item)? {
-            if value.is_nan() {
-                return Ok(None);
-            }
-            if !value.is_finite() || value < i64::MIN as f64 || value >= 9223372036854775808.0 {
-                return Err(crate::error_context::overflow(
-                    "numeric date tick exceeds signed64",
-                ));
-            }
-            if value.fract() != 0.0 {
-                return Err(crate::error_context::value_error(
-                    "numeric construction requires an integer tick; use fromseconds for fractional seconds",
-                ));
-            }
-            self.unit = self.unit.max(numeric);
-            if SENTINEL && value == i64::MIN as f64 {
-                return Ok(None);
-            }
-            return Ok(Some((
-                Parsed {
-                    nanos: i128::from(value as i64) * numeric.nanos(),
                     unit: numeric,
                     zone: Zone::Naive,
                 },
@@ -599,14 +602,14 @@ pub(crate) fn fixed_offset(py: Python<'_>, zone: &Zone) -> PyResult<Option<i64>>
                         .map_err(crate::error_context::external)?,
                 );
             }
-            crate::pydt::fixed_zoneinfo_offset(zone)
+            crate::host_zone::fixed_zoneinfo_offset(zone)
         }
     }
 }
 
 /// Only exact standard zones can preserve the subsecond part without callbacks.
 pub(crate) fn whole_second_zone(py: Python<'_>, zone: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if zone.is_none() || crate::pydt::is_exact_zoneinfo(zone) {
+    if zone.is_none() || crate::host_zone::is_exact_zoneinfo(zone) {
         return Ok(true);
     }
     if !standard_fixed(zone) {

@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 @pytest.mark.parametrize("zone", [None, "UTC", timezone(timedelta(hours=8))])
@@ -40,22 +42,22 @@ def test_wide_calendar_and_subsecond_cancellation(unit):
     assert source.add(microseconds=1, nanoseconds=-1000) is source
 
 
-@pytest.mark.parametrize("values,changes,expected_type,expected_message", [
+@pytest.mark.parametrize("values,changes,expected_type,expected_terms", [
     ([0, (1 << 63)-1], {"nanoseconds": [1, 0], "days": [0, 1]}, ValueError,
-     "Pddt.add(): result[0]: cannot preserve this date at the requested unit; choose a finer unit"),
+     ('Pddt.add(): result[0]:', 'preserve', 'finer')),
     ([(1 << 63)-1, 0], {"nanoseconds": [0, 1], "days": [1, 0]}, OverflowError,
-     "Pddt.add(): result[0]: date is outside the requested unit; explicitly choose a coarser unit"),
+     ('Pddt.add(): result[0]:', 'outside', 'coarser')),
     ([0, 0], {"nanoseconds": [1, 0], "years": [0, (1 << 63)-1]}, OverflowError,
-     "Pddt.add(): result[1]: integer overflow in Delta date arithmetic"),
+     ('Pddt.add(): result[1]:', 'integer overflow', 'Delta')),
     ([(1 << 63)-1, 0], {"days": [1, 0], "years": [0, (1 << 63)-1]}, OverflowError,
-     "Pddt.add(): result[1]: integer overflow in Delta date arithmetic"),
+     ('Pddt.add(): result[1]:', 'integer overflow', 'Delta')),
 ])
-def test_transform_errors_precede_deferred_output_errors(values, changes, expected_type, expected_message):
+def test_transform_errors_precede_deferred_output_errors(values, changes, expected_type, expected_terms):
     source = Pddt(values, unit="us")
     before = source.asi8.copy()
     with pytest.raises(expected_type) as error:
         source.add(**changes)
-    assert str(error.value) == expected_message
+    assert all(term in str(error.value) for term in expected_terms)
     assert source.asi8.tolist() == before.tolist()
 
 

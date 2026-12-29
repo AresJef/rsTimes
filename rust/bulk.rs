@@ -4,10 +4,10 @@
 //! Subclasses and foreign objects retain Python's full reflected dispatch.
 //! Owned item references survive user callbacks that mutate an input list.
 
-use crate::delta::{Delta, PreparedAddition};
+use crate::delta::Delta;
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDate, PyDateTime, PyDelta, PyList, PyString, PyTuple};
+use pyo3::types::{PyDate, PyDateTime, PyDelta, PyDeltaAccess, PyList, PyString, PyTuple};
 use pyo3::{PyTypeInfo, ffi};
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -86,13 +86,6 @@ impl<'a, 'py> Operand<'a, 'py> {
     }
 }
 
-#[inline(always)]
-fn datetime_api<'py>(_: Python<'py>) -> Option<&'py ffi::PyDateTime_CAPI> {
-    // SAFETY: module registration initializes the datetime capsule, which owns
-    // the table for this interpreter. If unavailable, callers use PyO3 types.
-    unsafe { ffi::PyDateTimeAPI().as_ref() }
-}
-
 struct Types {
     delta: ExactType<Delta>,
     datetime: ExactType<PyDateTime>,
@@ -116,15 +109,12 @@ fn python_add<'py>(
 /// Shared batch context, kept visible to the loop rather than behind a closure call.
 struct Batch<'a, 'py> {
     slf: &'a Bound<'py, Delta>,
-    fields: &'a crate::delta::value::DeltaValue,
-    empty: bool,
-    hours: Option<i64>,
-    relative_date: Option<crate::civil::RelativeDateMove>,
+    prepared: crate::calendar::PreparedDelta,
+    api: &'py ffi::PyDateTime_CAPI,
     native: bool,
     dates: bool,
     relative: Option<(*mut ffi::PyTypeObject, &'static [Py<PyString>; 16])>,
     types: &'a Types,
-    addition: &'a PreparedAddition,
     numpy: Option<crate::numpy_scalar::ExactTypes>,
 }
 
@@ -138,6 +128,17 @@ impl<'py> Batch<'_, 'py> {
         self.types.delta.allocate(self.slf.py(), value)
     }
 
+    /// Merge an already classified duration without repeating Python type checks.
+    #[inline(always)]
+    fn add_fixed(&self, days: i128, clock_ns: u64) -> PyResult<Bound<'py, PyAny>> {
+        let value = self
+            .prepared
+            .value()
+            .with_fixed_parts(days, clock_ns, false, false)
+            .map_err(crate::delta::python_error)?;
+        self.allocate_delta(Delta::from_value(value))
+    }
+
     /// Compute an item from primitive native data, preserving foreign callbacks.
     /// # Errors
     /// Preserves overflow, date boundaries, allocation and Python exceptions.
@@ -146,34 +147,28 @@ impl<'py> Batch<'_, 'py> {
         if self.native {
             let operand = Operand::new(value);
             if let Some(delta) = operand.cast(&self.types.delta) {
-                return self.allocate_delta(self.addition.add_delta(delta.get())?);
+                let value = delta
+                    .get()
+                    .native_value()
+                    .combine(*self.prepared.value(), false)
+                    .map_err(crate::delta::python_error)?;
+                return self.allocate_delta(Delta::from_value(value));
             }
             if let Some(datetime) = operand.cast(&self.types.datetime) {
-                return crate::interop::apply_builtin_datetime_batch(
-                    self.fields,
-                    self.empty,
-                    value,
-                    datetime,
-                    1,
-                    self.hours,
-                    self.relative_date,
-                )?
-                .ok_or_else(|| {
-                    crate::error_context::runtime("Datetime kernel returned no result")
-                });
+                return crate::interop::apply_prepared_datetime(self.api, &self.prepared, datetime);
             }
             if let Some(date) = operand.cast(&self.types.date) {
-                return crate::interop::apply_date_only_fields(
-                    self.fields,
-                    self.empty,
-                    value,
+                return crate::interop::apply_builtin_date_fields(
+                    self.api,
+                    self.prepared.value(),
                     date,
-                    1,
-                )?
-                .ok_or_else(|| crate::error_context::runtime("Date kernel returned no result"));
+                    self.prepared.sign(),
+                );
             }
             if let Some(duration) = operand.cast(&self.types.duration) {
-                return self.allocate_delta(self.addition.add_duration(duration)?);
+                let clock_ns = duration.get_seconds() as u64 * 1_000_000_000
+                    + duration.get_microseconds() as u64 * 1000;
+                return self.add_fixed(i128::from(duration.get_days()), clock_ns);
             }
         }
         if self.native
@@ -182,13 +177,12 @@ impl<'py> Batch<'_, 'py> {
         {
             match source {
                 crate::numpy_scalar::DeltaScalar::Date(source) => {
-                    return crate::numpy_scalar::apply_delta_date_batch(
+                    return crate::numpy_scalar::apply_delta_date(
                         self.slf.py(),
-                        self.fields,
+                        self.prepared.value(),
                         source,
-                        1,
+                        self.prepared.sign(),
                         source.coarse(),
-                        self.hours,
                     );
                 }
                 crate::numpy_scalar::DeltaScalar::Duration {
@@ -196,7 +190,7 @@ impl<'py> Batch<'_, 'py> {
                     clock_ns,
                     calendar_unit: false,
                 } => {
-                    return self.allocate_delta(self.addition.add_fixed_parts(days, clock_ns)?);
+                    return self.add_fixed(days, clock_ns);
                 }
                 crate::numpy_scalar::DeltaScalar::Duration {
                     calendar_unit: true,
@@ -215,6 +209,9 @@ impl<'py> Batch<'_, 'py> {
         self.add_foreign(value)
     }
 
+    // Keep the per-item dispatch in the loop so the prepared operand and
+    // type table stay live across iterations.
+    #[inline(always)]
     fn apply_item(&self, index: usize, value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         self.add(value).map_err(|error| {
             crate::error_context::item(
@@ -262,8 +259,7 @@ fn add_date_subclass<'py>(
     }
     catch_unwind(AssertUnwindSafe(|| {
         if let Ok(dt) = value.cast::<PyDateTime>() {
-            crate::interop::apply_datetime_fields_vector(batch.fields, batch.empty, value, dt, 1)?
-                .ok_or_else(|| crate::error_context::runtime("Datetime kernel returned no result"))
+            crate::interop::apply_general_datetime(&batch.prepared, value, dt)
         } else {
             slf.get().__radd__(value)
         }
@@ -295,7 +291,7 @@ fn add_relative<'py>(
             .is_some_and(|class| type_ptr(value) == class)
         {
             let fields = crate::interop::relative_fields_named(value, keys)?;
-            batch.allocate_delta(batch.addition.add_fields(fields)?)
+            batch.allocate_delta(batch.slf.get().with_relative_fields(fields, false, true)?)
         } else {
             batch.slf.get().__radd__(value)
         }
@@ -319,6 +315,15 @@ pub(crate) fn apply<'py>(
     values: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let py = slf.py();
+    if values.is_instance_of::<pyo3::types::PyString>() || crate::numeric::is_binary_buffer(values)
+    {
+        return Err(crate::error_context::expected_type(
+            values,
+            "Delta.apply_many",
+            "values",
+            "an iterable of date or duration objects",
+        ));
+    }
     let list = values.cast_exact::<PyList>().ok();
     let tuple = values.cast_exact::<PyTuple>().ok();
     let first = match list {
@@ -329,23 +334,15 @@ pub(crate) fn apply<'py>(
         },
         _ => None,
     };
-    let addition = PreparedAddition::new(slf.get());
+
     let (delta_type, exact_delta) = ExactType::from_receiver(slf);
     let fields = slf.get().native_value();
-    let empty = !slf.get().__bool__();
-    let types = match datetime_api(py) {
-        Some(api) => Types {
-            delta: delta_type,
-            datetime: ExactType(api.DateTimeType, PhantomData),
-            date: ExactType(api.DateType, PhantomData),
-            duration: ExactType(api.DeltaType, PhantomData),
-        },
-        None => Types {
-            delta: delta_type,
-            datetime: ExactType::of(py),
-            date: ExactType::of(py),
-            duration: ExactType::of(py),
-        },
+    let api = crate::interop::datetime_api(py)?;
+    let types = Types {
+        delta: delta_type,
+        datetime: ExactType(api.DateTimeType, PhantomData),
+        date: ExactType(api.DateType, PhantomData),
+        duration: ExactType(api.DeltaType, PhantomData),
     };
     // The first retained item selects the dispatch mode, never the type of
     // later inputs. A mixed list still verifies every item independently.
@@ -375,23 +372,13 @@ pub(crate) fn apply<'py>(
     }
     let batch = Batch {
         slf,
-        fields: &fields,
-        empty,
-        hours: if native {
-            crate::calendar::batch_hours(&fields)
-        } else {
-            None
-        },
-        relative_date: if native && fields.absolute().is_empty() {
-            crate::civil::RelativeDateMove::prepare(&fields, 1)
-        } else {
-            None
-        },
+        prepared: crate::calendar::PreparedDelta::new(fields, 1)
+            .map_err(crate::error_context::overflow)?,
+        api,
         native,
         dates,
         relative,
         types: &types,
-        addition: &addition,
         numpy,
     };
     let capacity = list.map_or_else(
@@ -407,6 +394,14 @@ pub(crate) fn apply<'py>(
         // Python operation can remove it. Concurrent truncation ends iteration.
         let mut index = output.len();
         while index < list.len() {
+            // SAFETY: on a GIL build the live length check above and this
+            // owned read are adjacent. Neither releases the GIL nor calls
+            // Python. The owned reference survives all callbacks below.
+            #[cfg(not(Py_GIL_DISABLED))]
+            let value = unsafe { list.get_item_unchecked(index) };
+            // On free-threaded builds a concurrent resize can invalidate the
+            // length immediately. Fetch a strong reference under the SDK lock.
+            #[cfg(Py_GIL_DISABLED)]
             let value = match list.get_item(index) {
                 Ok(value) => value,
                 Err(error) if error.is_instance_of::<pyo3::exceptions::PyIndexError>(py) => break,
@@ -453,7 +448,9 @@ fn first_addition_turn<'py>(
     left: &Bound<'py, PyAny>,
     right: &Bound<'py, Delta>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let Some(slot) = addition_slot(left) else {
+    let class = left.get_type();
+    // SAFETY: class retains the ready type through the live slot query and call.
+    let Some(slot) = (unsafe { crate::protocol::addition_slot(class.as_type_ptr()) }) else {
         return Ok(None);
     };
     // SAFETY: the attached thread holds both operands alive across the numeric
@@ -469,26 +466,5 @@ fn first_addition_turn<'py>(
                 .map(Some)
                 .map_err(crate::error_context::external)
         }
-    }
-}
-
-/// Read a real numeric addition slot without direct mutable type-field access on t.
-fn addition_slot(value: &Bound<'_, PyAny>) -> Option<ffi::binaryfunc> {
-    #[cfg(Py_GIL_DISABLED)]
-    {
-        let ty = value.get_type();
-        // SAFETY: ty owns a reference to the live type during the SDK lookup.
-        let slot = unsafe { ffi::PyType_GetSlot(ty.as_type_ptr(), ffi::Py_nb_add) };
-        if slot.is_null() {
-            None
-        } else {
-            // SAFETY: Py_nb_add denotes exactly binaryfunc; value retains its type.
-            Some(unsafe { std::mem::transmute::<*mut std::ffi::c_void, ffi::binaryfunc>(slot) })
-        }
-    }
-    #[cfg(not(Py_GIL_DISABLED))]
-    {
-        // SAFETY: the conventional GIL protects the retained value's live slots.
-        unsafe { (*type_ptr(value)).tp_as_number.as_ref() }.and_then(|number| number.nb_add)
     }
 }

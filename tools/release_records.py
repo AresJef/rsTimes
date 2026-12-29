@@ -41,6 +41,8 @@ def pytest_release_counts(path: Path) -> dict[str, int]:
         # The project pytest reporter increments the suite total for passed subtests
         # without emitting another testcase. Failed suites are handled above.
         subtests += tests - len(nodes)
+    if cases <= skipped:
+        raise ValueError(f"{path.name} contains no passing ordinary testcases")
     return dict(
         tests=cases + subtests,
         testcase_nodes=cases,

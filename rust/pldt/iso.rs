@@ -9,12 +9,14 @@ use pyo3::types::PyString;
 use pyo3_polars::PySeries;
 use rstimes_polars::iso::*;
 #[pyfunction]
+#[pyo3(signature=(source,target,unit,tz,policy,series_receiver=false))]
 fn _pldt_iso_column<'py>(
     source: PySeries,
     target: &Bound<'py, PyAny>,
     unit: Option<&str>,
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
+    series_receiver: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let requested = super::input::selected(unit)?;
@@ -31,7 +33,13 @@ fn _pldt_iso_column<'py>(
                 crate::parser::text::UNICODE,
             )
         })
-        .map_err(|error| error.python(py, "Pldt.fromisoformat"))?;
+        .map_err(|error| {
+            error.python_parameter(
+                py,
+                "Pldt.fromisoformat",
+                (!series_receiver).then_some("dtstr"),
+            )
+        })?;
     super::export(py, &result, target)
 }
 #[pyfunction]
@@ -47,7 +55,7 @@ fn _pldt_iso_objects<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     size: Option<usize>,
-    name: &str,
+    name: &Bound<'py, PyAny>,
     column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = data.py();
@@ -66,6 +74,7 @@ fn _pldt_iso_objects<'py>(
         }
     }
     let mut read_object = |value: &Bound<'py, PyAny>| -> PyResult<()> {
+        rows.ensure_one().map_err(|error| error.python(py, entry))?;
         if !value.is_instance_of::<PyString>() && crate::date_input::date_missing(value)? {
             rows.missing();
             return Ok(());
@@ -105,15 +114,16 @@ fn _pldt_iso_objects<'py>(
             })?;
         }
     }
-    let result = rows
+    let mut result = rows
         .finish(
-            name.into(),
+            Default::default(),
             super::input::selected(unit)?,
             zone,
             &policy.value,
             false,
         )
         .map_err(|error| error.python(py, entry))?;
+    super::input::rename(&mut result, name)?;
     super::export(py, &result, target)
 }
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {

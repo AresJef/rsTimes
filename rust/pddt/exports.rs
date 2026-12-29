@@ -1,5 +1,5 @@
 //! Direct calendar tables and final scalar/string exports over native date ticks.
-use super::common::NS_DAY;
+use super::common::{NS_DAY, integer_table};
 use crate::calendar_query::{self, CalendarDay, LocalDay};
 use crate::epoch::{Unit, Zone};
 use crate::opcodes as op;
@@ -48,28 +48,13 @@ impl<'a, 'py> View<'a, 'py> {
             })
         }
     }
-    fn dst(&self, py: Python<'py>, local: &Local<'py>, fixed: &mut Option<i64>) -> PyResult<i64> {
-        let Some(zone) = self.zone else {
-            return Ok(-1);
-        };
-        if let Some(carrier) = &local.carrier {
-            return crate::host_zone::daylight_marker(
-                &zone
-                    .call_method1("dst", (carrier,))
-                    .map_err(crate::error_context::external)?,
-            );
-        }
-        if let Some(value) = fixed {
-            return Ok(*value);
-        }
-        let value = crate::host_zone::daylight_marker(
-            &zone
-                .call_method1("dst", (py.None(),))
-                .map_err(crate::error_context::external)?,
-        )?;
-        *fixed = Some(value);
-        Ok(value)
-    }
+}
+
+fn daylight(zone: &Bound<'_, PyAny>, carrier: &Bound<'_, PyAny>) -> PyResult<u8> {
+    let adjustment = zone
+        .call_method1(pyo3::intern!(zone.py(), "dst"), (carrier,))
+        .map_err(crate::error_context::external)?;
+    Ok(crate::host_zone::daylight_marker(&adjustment)? as u8)
 }
 
 use crate::temporal_output::{iso_text, seconds_float};
@@ -102,8 +87,6 @@ const NUMERIC_SECONDS: u8 = 0;
 const NUMERIC_MICROSECONDS: u8 = 1;
 const NUMERIC_ORDINAL: u8 = 2;
 const NUMERIC_TIMESTAMP: u8 = 3;
-const NUMERIC_TIMEDF: u8 = 4;
-const NUMERIC_UTC_TIMEDF: u8 = 5;
 const OBJECT_DATETIME: u8 = 0;
 const OBJECT_DATE: u8 = 1;
 const OBJECT_TIME: u8 = 2;
@@ -130,6 +113,185 @@ fn write_numeric(out: &mut [u8], nanos: i128, kind: u8, unit: Unit) -> Result<()
     Ok(())
 }
 
+struct Table<'a> {
+    columns: [&'a mut [u8]; 9],
+    mask: &'a mut [u8],
+}
+
+struct TimeRow {
+    date: CalendarDay,
+    clock: u32,
+    dst: u8,
+}
+
+fn calendar_clock(
+    wall: i128,
+    cached: &mut Option<CalendarDay>,
+) -> Result<(CalendarDay, u32), calendar_query::Error> {
+    // Signed 64-bit seconds plus a timezone offset fit in i64 days.
+    let ordinal = (wall.div_euclid(NS_DAY) + 719_163) as i64;
+    let date = CalendarDay::resolve(ordinal, cached)?;
+    let clock = (wall.rem_euclid(NS_DAY) / 1_000_000_000) as u32;
+    Ok((date, clock))
+}
+
+enum TableError<E> {
+    Shape,
+    Row(usize, E),
+}
+
+impl<E> TableError<E> {
+    fn attached(self, py: Python<'_>, entry: &str, convert: impl FnOnce(E) -> PyErr) -> PyErr {
+        match self {
+            Self::Shape => crate::error_context::runtime("invalid time table shape"),
+            Self::Row(row, error) => {
+                crate::error_context::item(py, convert(error), entry, "result", row, None, false)
+            }
+        }
+    }
+}
+
+impl Table<'_> {
+    fn fill<E>(
+        self,
+        ticks: &[[u8; 8]],
+        mut evaluate: impl FnMut(i64) -> Result<TimeRow, E>,
+    ) -> Result<(), TableError<E>> {
+        let [
+            years,
+            months,
+            days,
+            hours,
+            minutes,
+            seconds,
+            weekdays,
+            yeardays,
+            daylight,
+        ] = self.columns;
+        let (years, year_tail) = years.as_chunks_mut::<8>();
+        let (yeardays, day_tail) = yeardays.as_chunks_mut::<2>();
+        let rows = ticks.len();
+        if !year_tail.is_empty()
+            || !day_tail.is_empty()
+            || years.len() != rows
+            || months.len() != rows
+            || days.len() != rows
+            || hours.len() != rows
+            || minutes.len() != rows
+            || seconds.len() != rows
+            || weekdays.len() != rows
+            || yeardays.len() != rows
+            || daylight.len() != rows
+            || self.mask.len() != rows
+        {
+            return Err(TableError::Shape);
+        }
+        for (row, raw) in ticks.iter().enumerate() {
+            let tick = i64::from_ne_bytes(*raw);
+            if tick == i64::MIN {
+                self.mask[row] = 1;
+                continue;
+            }
+            let TimeRow { date, clock, dst } =
+                evaluate(tick).map_err(|error| TableError::Row(row, error))?;
+            years[row] = date.fields[0].to_ne_bytes();
+            months[row] = date.fields[1] as u8;
+            days[row] = date.fields[2] as u8;
+            hours[row] = (clock / 3600) as u8;
+            minutes[row] = (clock / 60 % 60) as u8;
+            seconds[row] = (clock % 60) as u8;
+            weekdays[row] = date.weekday;
+            yeardays[row] = date.yearday.to_ne_bytes();
+            daylight[row] = dst;
+        }
+        Ok(())
+    }
+}
+
+fn fill_table(
+    py: Python<'_>,
+    data: &[u8],
+    unit: Unit,
+    view: &View<'_, '_>,
+    utc: bool,
+    entry: &str,
+    table: Table<'_>,
+) -> PyResult<()> {
+    let ticks = data.as_chunks::<8>().0;
+    let mut cached = None;
+    let locate =
+        |row, error| crate::error_context::item(py, error, entry, "result", row, None, false);
+    if let Some(offset) = view.fixed {
+        let dst = if utc {
+            0
+        } else if let Some(zone) = view.zone {
+            let first = super::buffer::run_native(py, data.len(), || {
+                ticks
+                    .iter()
+                    .position(|raw| i64::from_ne_bytes(*raw) != i64::MIN)
+            });
+            let Some(row) = first else {
+                table.mask.fill(1);
+                return Ok(());
+            };
+            daylight(zone, py.None().bind(py)).map_err(|error| locate(row, error))?
+        } else {
+            (-1_i8) as u8
+        };
+        return super::buffer::run_native(py, data.len(), || {
+            table.fill(ticks, |tick| {
+                let wall = i128::from(tick) * unit.nanos() + i128::from(offset) * 1000;
+                let (date, clock) = calendar_clock(wall, &mut cached)?;
+                Ok(TimeRow { date, clock, dst })
+            })
+        })
+        .map_err(|error| error.attached(py, entry, crate::error_context::calendar_query_error));
+    }
+    let zone = view
+        .zone
+        .ok_or_else(|| crate::error_context::runtime("missing export region"))?;
+    table
+        .fill(ticks, |tick| {
+            // Keep the actual local carrier alive through the zone callback.
+            let (carrier, _, wall) =
+                super::zones::utc_local(i128::from(tick) * unit.nanos(), zone)?;
+            let (date, clock) = calendar_clock(wall, &mut cached)
+                .map_err(crate::error_context::calendar_query_error)?;
+            let dst = daylight(zone, carrier.as_any())?;
+            Ok(TimeRow { date, clock, dst })
+        })
+        .map_err(|error| error.attached(py, entry, std::convert::identity))
+}
+
+#[pyfunction]
+fn _pddt_time_table<'py>(
+    index: &Bound<'py, PyAny>,
+    utc: bool,
+    entry: &str,
+) -> PyResult<Vec<super::common::IntegerColumn<'py>>> {
+    let py = index.py();
+    let source = super::common::Snapshot::read(index)?;
+    let unit = source.unit.to_str()?;
+    let data = source.data.as_slice()?;
+    if !data.len().is_multiple_of(8) {
+        return Err(crate::error_context::runtime("invalid export metadata"));
+    }
+    let unit = crate::epoch::parse_unit(unit)?;
+    let view = View::new(py, (!utc).then_some(&source.zone))?;
+    let columns: Vec<super::common::IntegerColumn<'py>> = integer_table!(py, data.len() / 8,
+    [year: 8, month: 1, day: 1, hour: 1, minute: 1, second: 1, weekday: 1, yearday: 2, dst: 1], {
+        fill_table(py, data, unit, &view, utc, entry, Table {
+            columns: [year.0, month.0, day.0, hour.0, minute.0, second.0, weekday.0, yearday.0, dst.0],
+            mask: year.1,
+        })?;
+        for mask in [month.1, day.1, hour.1, minute.1, second.1, weekday.1, yearday.1, dst.1] {
+            mask.copy_from_slice(year.1);
+        }
+        Ok(())
+    });
+    Ok(columns)
+}
+
 type Output<'py> = (Bound<'py, PyBytes>, Option<Bound<'py, PyBytes>>);
 #[pyfunction]
 #[pyo3(signature=(data,unit,zone,kind,entry,utc=false))]
@@ -143,68 +305,20 @@ fn _pddt_export<'py>(
     utc: bool,
 ) -> PyResult<Output<'py>> {
     let data = data.as_slice()?;
-    if !data.len().is_multiple_of(8) || kind > NUMERIC_UTC_TIMEDF {
+    if !data.len().is_multiple_of(8) || kind > NUMERIC_TIMESTAMP {
         return Err(crate::error_context::runtime("invalid export metadata"));
     }
     let unit = crate::epoch::parse_unit(unit)?;
     let count = data.len() / 8;
     let aware = zone.is_some_and(|z| !z.is_none());
-    let utc_only = kind == NUMERIC_UTC_TIMEDF
-        || (kind == NUMERIC_SECONDS || kind == NUMERIC_MICROSECONDS) && utc
+    let utc_only = (kind == NUMERIC_SECONDS || kind == NUMERIC_MICROSECONDS) && utc
         || kind == NUMERIC_TIMESTAMP && aware;
     let view = View::new(py, if utc_only { None } else { zone })?;
     let size = count
-        .checked_mul(if kind >= NUMERIC_TIMEDF { 17 } else { 8 })
+        .checked_mul(8)
         .ok_or_else(|| crate::error_context::overflow("export array is too large"))?;
     let mut mask = None;
     let packed = PyBytes::new_with(py, size, |out| {
-        if kind >= NUMERIC_TIMEDF {
-            // Column order and native widths match _TM_DTYPES. The total size
-            // was checked before allocation, so each column offset fits.
-            let (years, tail) = out.split_at_mut(count * 8);
-            let (months, tail) = tail.split_at_mut(count);
-            let (days, tail) = tail.split_at_mut(count);
-            let (hours, tail) = tail.split_at_mut(count);
-            let (minutes, tail) = tail.split_at_mut(count);
-            let (seconds, tail) = tail.split_at_mut(count);
-            let (weekdays, tail) = tail.split_at_mut(count);
-            let (yeardays, daylight) = tail.split_at_mut(count * 2);
-            let years = years.as_chunks_mut::<8>().0;
-            let yeardays = yeardays.as_chunks_mut::<2>().0;
-            let mut cached = None;
-            let mut fixed_dst = None;
-            for (i, raw) in data.as_chunks::<8>().0.iter().enumerate() {
-                let tick = i64::from_ne_bytes(*raw);
-                if tick == i64::MIN {
-                    super::common::missing_mask(&mut mask, count, i)?;
-                    continue;
-                }
-                let locate = |e| crate::error_context::item(py, e, entry, "result", i, None, false);
-                let local = view
-                    .local(i128::from(tick) * unit.nanos())
-                    .map_err(locate)?;
-                // Even signed 64-bit seconds plus a zone offset fit in i64 days.
-                let ordinal = (local.nanos.div_euclid(NS_DAY) + 719_163) as i64;
-                let date = CalendarDay::resolve(ordinal, &mut cached)
-                    .map_err(crate::error_context::calendar_query_error)
-                    .map_err(locate)?;
-                let clock = (local.nanos.rem_euclid(NS_DAY) / 1_000_000_000) as u32;
-                years[i] = date.fields[0].to_ne_bytes();
-                months[i] = date.fields[1] as u8;
-                days[i] = date.fields[2] as u8;
-                hours[i] = (clock / 3600) as u8;
-                minutes[i] = (clock / 60 % 60) as u8;
-                seconds[i] = (clock % 60) as u8;
-                weekdays[i] = date.weekday;
-                yeardays[i] = date.yearday.to_ne_bytes();
-                daylight[i] = if utc_only {
-                    0
-                } else {
-                    view.dst(py, &local, &mut fixed_dst).map_err(locate)? as u8
-                };
-            }
-            return Ok(());
-        }
         if kind == NUMERIC_SECONDS && view.fixed == Some(0) {
             super::buffer::run_native(py, data.len(), || {
                 write_zero_offset_seconds(data, out, unit)
@@ -435,8 +549,25 @@ fn objects<'py, const K: u8>(
                 let fields = [f[0], f[1], f[2], f[3], f[4], f[5], f[6]];
                 let none = py.None().into_bound(py);
                 let zone = view.zone.unwrap_or(&none);
+                let wide = !(1..=9999).contains(&f[0]);
+                if wide && class.is(py.get_type::<PyDateTime>()) {
+                    return Err(crate::error_context::overflow(
+                        "year must be in 1 through 9999 for a Python datetime",
+                    ));
+                }
+                // Only the registered exact Pydt is constructed by this helper.
+                // A real subclass receives the original wide fields below.
                 if let Some(value) =
-                    crate::pydt::try_from_fields(class, fields, zone, i32::from(local.fold))?
+                    crate::pydt::try_from_fields(class, fields, zone, i32::from(local.fold))
+                        .map_err(|error| {
+                            if wide && error.is_instance_of::<pyo3::exceptions::PyValueError>(py) {
+                                crate::error_context::overflow(
+                                    "year must be in 1 through 9999 for a Python datetime",
+                                )
+                            } else {
+                                error
+                            }
+                        })?
                 {
                     return Ok(value);
                 }
@@ -448,8 +579,18 @@ fn objects<'py, const K: u8>(
                     .map_err(crate::error_context::external);
             }
             if K == OBJECT_DATE {
+                if let Some(class) = options.class
+                    && !class.is(py.get_type::<PyDate>())
+                    && class
+                        .cast::<pyo3::types::PyType>()?
+                        .is_subclass_of::<PyDate>()?
+                {
+                    return class
+                        .call1((f[0], f[1], f[2]))
+                        .map_err(crate::error_context::external);
+                }
                 if !(1..=9999).contains(&f[0]) {
-                    return Err(crate::error_context::value_error(
+                    return Err(crate::error_context::overflow(
                         "year must be in 1 through 9999 for a Python date",
                     ));
                 }
@@ -558,6 +699,8 @@ fn _pddt_objects<'py>(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    super::strftime::configure(module)?;
+    module.add_function(wrap_pyfunction!(_pddt_time_table, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_export, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_objects, module)?)
 }

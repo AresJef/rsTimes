@@ -28,10 +28,9 @@ pub fn read(
 ) -> Result<(), Failure> {
     let parsed = iso_factory::read_native(text).map_err(|error| {
         Failure::new(
-            if matches!(error, iso_factory::Error::Overflow(_)) {
-                Kind::Capacity
-            } else {
-                Kind::Value
+            match error {
+                iso_factory::Error::Overflow(_) => Kind::Capacity,
+                iso_factory::Error::Invalid => Kind::Parse,
             },
             error.to_string(),
         )
@@ -58,6 +57,15 @@ pub fn column(
     expression: bool,
     unicode: UnicodeVersion,
 ) -> Result<Series, Failure> {
+    if source.dtype() == &DataType::Null {
+        policy.check_len(source.len())?;
+        return super::finish::null_dates(
+            source.name().clone(),
+            source.len(),
+            unit.unwrap_or(Unit::Millisecond),
+            target.map(Zone::key),
+        );
+    }
     let mut rows = Rows::new(Unit::Second);
     rows.reserve(source.len())?;
     fill(&mut rows, source, expression, target, unicode)?;
@@ -72,12 +80,6 @@ fn fill(
     unicode: UnicodeVersion,
 ) -> Result<(), Failure> {
     match source.dtype() {
-        DataType::Null => {
-            for _ in 0..source.len() {
-                rows.missing();
-            }
-            Ok(())
-        }
         DataType::String => {
             let mut scratch = Vec::new();
             let values = source
@@ -99,19 +101,40 @@ fn fill(
         )),
     }
 }
+fn expression_unit(kwargs: &Options, dtype: &DataType) -> PolarsResult<Unit> {
+    selected(kwargs.unit.as_deref())
+        .map_err(|error| error.polars("fromisoformat"))?
+        .or_else(|| (dtype == &DataType::Null).then_some(Unit::Millisecond))
+        .ok_or_else(|| {
+            crate::wire::plan_error("fromisoformat", "String Expr requires an explicit unit")
+        })
+}
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&!fields.is_empty()&&fields.len()<=2,InvalidOperation:"Pldt.fromisoformat: invalid prepared input");
-    polars_ensure!(matches!(fields[0].dtype(),DataType::String|DataType::Null),InvalidOperation:"Pldt.fromisoformat requires String or Null dtype");
+    crate::wire::plan_ensure!(
+        "fromisoformat",
+        kwargs.version == crate::wire::VERSION && !fields.is_empty() && fields.len() <= 2,
+        "invalid prepared input"
+    );
+    crate::wire::plan_ensure!(
+        "fromisoformat",
+        matches!(fields[0].dtype(), DataType::String | DataType::Null),
+        "requires String or Null dtype"
+    );
     if let Some(mask) = fields.get(1) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean");
+        crate::wire::plan_ensure!(
+            "fromisoformat",
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr requires Boolean"
+        );
     }
-    let unit=selected(kwargs.unit.as_deref()).map_err(|error|error.polars("Pldt.fromisoformat"))?.or_else(||(fields[0].dtype()==&DataType::Null).then_some(Unit::Millisecond)).ok_or_else(||polars_err!(ComputeError:"Pldt.fromisoformat: String Expr requires an explicit unit"))?;
+    let unit = expression_unit(&kwargs, fields[0].dtype())?;
     Ok(Field::new(
         fields[0].name().clone(),
         DataType::Datetime(
             super::input::resolution(unit),
-            TimeZone::opt_try_new(kwargs.target.map(|zone| zone.key))?,
+            TimeZone::opt_try_new(kwargs.target.map(|zone| zone.key))
+                .map_err(|error| crate::wire::plan_error("fromisoformat", error))?,
         ),
     ))
 }
@@ -121,22 +144,25 @@ pub fn pldt_iso(
     kwargs: Options,
     unicode: UnicodeVersion,
 ) -> PolarsResult<Series> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&!inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"Pldt.fromisoformat: invalid native inputs");
+    crate::wire::plan_ensure!(
+        "fromisoformat",
+        kwargs.version == crate::wire::VERSION && !inputs.is_empty() && inputs.len() <= 2,
+        "invalid native inputs"
+    );
+    let unit = Some(expression_unit(&kwargs, inputs[0].dtype())?);
     let target = kwargs
         .target
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"Pldt.fromisoformat: {}",message))?;
+        .map_err(|message| crate::wire::plan_error("fromisoformat", message))?;
     let policy = if let Some(mask) = inputs.get(1) {
         kwargs
             .policy
             .with_expression_mask(mask, kwargs.mask_scalar)
-            .map_err(|error| polars_err!(ComputeError:"Pldt.fromisoformat: {}",error))?
+            .map_err(|error| crate::wire::plan_error("fromisoformat", error))?
     } else {
         kwargs.policy
     };
-    let unit =
-        selected(kwargs.unit.as_deref()).map_err(|error| error.polars("Pldt.fromisoformat"))?;
     column(&inputs[0], unit, target.as_ref(), &policy, true, unicode)
         .map_err(|error| error.polars("Pldt.fromisoformat"))
 }

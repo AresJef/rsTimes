@@ -1,31 +1,31 @@
 """Native range families and strict endpoint/unit semantics, independent answers."""
 import ast
-from datetime import date,datetime,timedelta
 import inspect
-from pathlib import Path
 import re
-from zoneinfo import ZoneInfo
 import numpy as np
 import polars as pl
 import pytest
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from rstimes import Pldt
+from rstimes._native import _pldt_named_zone_context, _pldt_policies, _pldt_range_endpoints
+from zoneinfo import ZoneInfo
+
+pytestmark = pytest.mark.polars
 
 
 def ticks(value):return value.to_physical().to_list()
 def tick(text,unit="us"):return int(np.datetime64(text,unit).astype(np.int64))
 
 
-@pytest.mark.parametrize("documentation", ["runtime", "installed_stub"])
-def test_date_range_documents_signed_frequency_and_periods(documentation):
-    if documentation == "runtime":
-        doc = inspect.getdoc(Pldt.date_range)
-    else:
-        stub = Path(inspect.getfile(Pldt)).with_suffix(".pyi")
-        module = ast.parse(stub.read_text(encoding="utf-8"))
-        cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "Pldt")
-        method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "date_range")
-        doc = ast.get_docstring(method)
+def test_date_range_documents_signed_frequency_and_periods():
+    stub = Path(inspect.getfile(Pldt)).with_suffix(".pyi")
+    module = ast.parse(stub.read_text(encoding="utf-8"))
+    cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == "Pldt")
+    method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "date_range")
+    doc = ast.get_docstring(method)
     assert doc is not None
+    assert Pldt.date_range.__doc__ == doc.splitlines()[0]
     parameters = dict(re.findall(r"^(\w+) : [^\n]+\n((?: +[^\n]+\n)+)", doc, re.MULTILINE))
     freq = " ".join(parameters["freq"].split())
     assert "positive (forward) or negative (backward)" in freq
@@ -202,10 +202,14 @@ def test_range_shared_default_and_source_unit_capacity():
 
 
 def test_special_range_uses_optional_mature_executor_only():
-    try:import pandas as pd
-    except ImportError:
-        with pytest.raises(ImportError,match="pandas"):Pldt.date_range("2024-01-01 09:00",periods=3,freq="bh")
-        return
+    try:
+        import pandas as pd
+    except ModuleNotFoundError as err:
+        if err.name != "pandas":
+            raise
+        with pytest.raises(ImportError, match="pandas"):
+            Pldt.date_range("2024-01-01 09:00", periods=3, freq="bh")
+        pytest.skip("business-hour and custom offset results require pandas")
     result=Pldt.date_range("2024-01-01 09:00",periods=3,freq="bh")
     assert ticks(result)==[tick("2024-01-01T09:00"),tick("2024-01-01T10:00"),tick("2024-01-01T11:00")]
     rule=pd.offsets.CustomBusinessDay(weekmask="Mon Tue Wed Thu",holidays=["2024-01-02"])
@@ -216,7 +220,7 @@ def test_special_range_uses_optional_mature_executor_only():
 def _frozen_simple_cases():
     from pathlib import Path
     import json
-    data=json.loads((Path(__file__).resolve().parents[1]/"pddt/data/fixed-pandas3-ranges.json").read_text())["cases"]
+    data=json.loads((Path(__file__).resolve().parents[1]/"pddt/data/fixed-pandas3-ranges.json").read_text(encoding="utf-8"))["cases"]
     for key,expected in data.items():
         args,kwargs=json.loads(key)
         if args or kwargs.get("unit")=="s" or not isinstance(kwargs.get("freq"),(str,type(None))):
@@ -455,3 +459,25 @@ def test_fixed_elapsed_steps_keep_non_utc_instants(zone):
 def test_month_end_beyond_narrow_calendar(start, expected):
     result = Pldt.date_range(start, periods=3, freq="ME", unit="us")
     assert ticks(result) == [tick(day) for day in expected]
+
+
+def prepare(start, end, unit, zone=None):
+    return _pldt_range_endpoints(
+        start, end, _pldt_policies("raise", "raise"), None, unit,
+        _pldt_named_zone_context(zone) if zone is not None else None,
+        False, None, None, None, True, False, None, True,
+    )
+
+
+def test_exact_second_carrier_does_not_add_second_storage_to_pldt():
+    value = 9223372036854775000
+    result = prepare(value, None, "ms", "Etc/GMT-1")
+    assert result.unit == "ms"
+    assert result.carrier() == (9223372036858375, None, "s")
+
+
+@pytest.mark.parametrize("unit", ("ms", "us", "ns"))
+@pytest.mark.parametrize("start,end", ((0, 1000), (0, None), (None, 1000), (None, None)))
+def test_ordinary_carrier_units_and_missing_endpoints_keep_their_values(unit, start, end):
+    result = prepare(start, end, unit)
+    assert result.unit == unit and result.carrier() == (start, end, unit)

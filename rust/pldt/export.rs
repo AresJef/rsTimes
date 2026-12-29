@@ -22,10 +22,12 @@ impl SeriesStream {
         &self,
         _requested_schema: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Py<PyCapsule>> {
-        self.0
-            .lock()
-            .map_err(|_| crate::error_context::runtime("Series export lock poisoned"))?
-            .take()
+        let capsule = match self.0.lock() {
+            Ok(mut guard) => Ok(guard.take()),
+            Err(_) => Err(()),
+        };
+        capsule
+            .map_err(|()| crate::error_context::runtime("Series export lock poisoned"))?
             .ok_or_else(|| crate::error_context::runtime("Series export was already consumed"))
     }
 }
@@ -42,7 +44,12 @@ unsafe extern "C" fn release_capsule(capsule: *mut ffi::PyObject) {
         // Arrow C Stream move protocol clears the producer's release member
         // when the consumer moves the contents. Dropping the Box releases an
         // unconsumed stream and only frees the shell of a moved stream.
-        drop(unsafe { Box::from_raw(stream) });
+        let owner = unsafe { Box::from_raw(stream) };
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(owner)))
+        {
+            // Even a panicking payload destructor must not unwind across CPython.
+            std::mem::forget(payload);
+        }
     }
 }
 
@@ -70,28 +77,70 @@ fn series_stream(source: Series) -> ArrowArrayStream {
     export_iterator(Box::new(chunks), field)
 }
 
-pub(crate) fn export<'py>(
-    py: Python<'py>,
-    result: &Series,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+static PUBLIC_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static SERIES_WRAP: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static PUBLIC_WRAP: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+pub(super) fn series_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
     let base = crate::python_cache::get_or_prepare(&SERIES_TYPE, py, || {
         Ok::<_, PyErr>(
-            py.import("polars")?
+            py.import("polars.series.series")?
                 .getattr("Series")?
                 .cast_into::<PyType>()?
                 .unbind(),
         )
     })?;
+    Ok(base.bind(py))
+}
+
+pub(super) fn public_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
+    let public = crate::python_cache::get_or_prepare(&PUBLIC_TYPE, py, || {
+        Ok::<_, PyErr>(
+            py.import("rstimes.pldt")?
+                .getattr("Pldt")?
+                .cast_into::<PyType>()?
+                .unbind(),
+        )
+    })?;
+    Ok(public.bind(py))
+}
+
+fn wrapper<'py>(
+    target: &Bound<'py, PyAny>,
+    cache: &'static PyOnceLock<Py<PyAny>>,
+) -> PyResult<&'py Bound<'py, PyAny>> {
+    let py = target.py();
+    let wrap = crate::python_cache::get_or_prepare(cache, py, || {
+        target.getattr("_from_pyseries").map(Bound::unbind)
+    })?;
+    Ok(wrap.bind(py))
+}
+
+pub(super) fn wrap_base<'py>(handle: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    wrapper(series_type(handle.py())?, &SERIES_WRAP)?.call1((handle,))
+}
+
+pub(crate) fn export<'py>(
+    py: Python<'py>,
+    result: &Series,
+    target: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let base = series_type(py)?;
     let target_type = target.cast::<PyType>().map_err(|_| {
         crate::error_context::type_error("Series export target must be a Polars Series class")
     })?;
-    if !target_type.is_subclass(base.bind(py))? {
+    if !target_type.is_subclass(base)? {
         return Err(crate::error_context::type_error(
             "Series export target must be a Polars Series class",
         ));
     }
-    let wrap = target.getattr("_from_pyseries")?;
+    let wrap = if target.is(base) {
+        wrapper(target, &SERIES_WRAP)?.clone()
+    } else if target.is(public_type(py)?) {
+        wrapper(target, &PUBLIC_WRAP)?.clone()
+    } else {
+        target.getattr("_from_pyseries")?
+    };
     let import = crate::python_cache::get_or_prepare(&IMPORT_STREAM, py, || {
         Ok::<_, PyErr>(
             py.import("polars._plr")?
@@ -136,6 +185,26 @@ mod tests {
         fn drop(&mut self) {
             self.0.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn capsule_destructor_releases_an_unconsumed_stream_once() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let count = Arc::new(AtomicUsize::new(0));
+            let probe = DropProbe(count.clone());
+            let iterator = std::iter::from_fn(move || {
+                let _ = &probe;
+                None
+            });
+            let field = DataType::Int64.to_arrow_field("x".into(), CompatLevel::newest());
+            let stream = export_iterator(Box::new(iterator), field);
+            let capsule = stream_capsule(py, stream)?;
+            assert_eq!(count.load(Ordering::Relaxed), 0);
+            drop(capsule);
+            assert_eq!(count.load(Ordering::Relaxed), 1);
+            Ok(())
+        })
     }
 
     #[test]

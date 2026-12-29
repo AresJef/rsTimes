@@ -1,7 +1,7 @@
 //! Once-read integer components shared by column factories and operations.
 use crate::date_transform::{Role, Selector, roles};
 use pyo3::prelude::*;
-use pyo3::types::PyString;
+use pyo3::types::{PyBool, PyInt, PyList, PyString, PyTuple};
 
 pub(super) use crate::batch_shape::Column;
 
@@ -43,7 +43,7 @@ fn _pddt_integers(
         if !matches!(kind, "i" | "u" | "f") {
             return Err(crate::error_context::runtime("invalid integer storage"));
         }
-        let mut values = Vec::with_capacity(bytes.len() / 8);
+        let mut values = super::common::vector(bytes.len() / 8)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             if mask.is_some_and(|m| m[i] != 0) {
                 values.push(None);
@@ -76,19 +76,27 @@ fn _pddt_integers(
         }
         return Ok(Integers(Column::Values(values)));
     }
-    let scalar = crate::date_input::InputRole::IntegerFactory.scalar(data, column)?;
-    if scalar {
+    let scalar = crate::date_input::InputRole::IntegerFactory
+        .scalar(data, column)
+        .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?;
+    if scalar || (!column && !crate::temporal_operand::has_row_protocol(data)) {
         return integer(data)
             .map(|v| Integers(Column::Scalar(v)))
             .map_err(|e| crate::error_context::argument(py, e, entry, parameter, data));
     }
     let iterator = data.try_iter().map_err(crate::error_context::external)?;
-    let mut values = Vec::new();
+    let mut values = super::common::input_vector(data, usize::MAX)?;
     for (i, item) in iterator.enumerate() {
         let item = item
             .map_err(crate::error_context::external)
             .map_err(|e| crate::error_context::item(py, e, entry, parameter, i, None, true))?;
-        values.push(integer(&item).map_err(|e| {
+        super::common::reserve_next(&mut values)?;
+        let number = if kind == Some("f") {
+            crate::date_input::floating_missing(&item)
+        } else {
+            integer(&item)
+        };
+        values.push(number.map_err(|e| {
             crate::error_context::item(py, e, entry, parameter, i, Some(&item), false)
         })?);
     }
@@ -210,7 +218,7 @@ fn _pddt_component(
                 data,
             ));
         }
-        let mut out = Vec::with_capacity(length);
+        let mut out = super::common::vector(length)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             if mask.is_some_and(|m| m[i] != 0) {
                 return Err(crate::error_context::location(
@@ -241,12 +249,14 @@ fn _pddt_component(
         }
         return Ok(Integers(Column::Values(out)));
     }
-    let scalar = crate::date_input::InputRole::Component.scalar(data, column)?;
+    let scalar = crate::date_input::InputRole::Component
+        .scalar(data, column)
+        .map_err(|error| crate::error_context::argument(py, error, entry, parameter, data))?;
     if scalar {
         return convert(data, None).map(|n| Integers(Column::Scalar(n)));
     }
     let iterator = data.try_iter().map_err(crate::error_context::external)?;
-    let mut values = Vec::with_capacity(length);
+    let mut values = super::common::input_vector(data, length)?;
     for (i, value) in iterator.enumerate() {
         let value = value
             .map_err(crate::error_context::external)
@@ -261,6 +271,7 @@ fn _pddt_component(
                 parameter,
             ));
         }
+        super::common::reserve_next(&mut values)?;
         values.push(convert(&value, Some(i))?);
     }
     if values.len() != length {
@@ -275,4 +286,46 @@ fn _pddt_component(
         ));
     }
     Ok(Integers(Column::Values(values)))
+}
+
+/// Builtin fields and sequences need no Python carrier. Other inputs retain
+/// host dtype, mask and protocol checks in their original exception order.
+pub(super) enum Component {
+    Native(Integers),
+    Prepared(Py<Integers>),
+}
+
+impl Component {
+    pub fn read(
+        value: &Bound<'_, PyAny>,
+        length: usize,
+        entry: &str,
+        kind: &str,
+        field: usize,
+        adapt: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let scalar = value.is_none()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyBool>();
+        if scalar
+            || value.is_exact_instance_of::<PyList>()
+            || value.is_exact_instance_of::<PyTuple>()
+        {
+            return _pddt_component(value, !scalar, length, entry, kind, field, None, None, None)
+                .map(Self::Native);
+        }
+        let role = roles(kind)
+            .and_then(|r| r.get(field))
+            .ok_or_else(|| crate::error_context::runtime("invalid calendar component field"))?;
+        let prepared = adapt.call1((value, length, entry, kind, field, role.parameter))?;
+        Ok(Self::Prepared(prepared.extract()?))
+    }
+
+    pub fn values(&self) -> &Integers {
+        match self {
+            Self::Native(value) => value,
+            Self::Prepared(value) => value.get(),
+        }
+    }
 }

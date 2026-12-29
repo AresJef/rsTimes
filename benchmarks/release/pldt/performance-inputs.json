@@ -1,0 +1,27 @@
+{
+  "sizes": [1, 16, 1024, 16384],
+  "stages": ["create", "schema", "select", "lazy", "streaming"],
+  "scale": {
+    "Pldt": ["__init__", "parse", "strptime", "fromisocalendar", "add", "to_datetime", "snap", "fsp", "year", "timedf", "isocalendar", "__sub__", "__add__", "tz_localize", "as_unit", "strftime", "copy", "to_numpy"],
+    "_SeriesNamespace": ["replace", "round", "diff"],
+    "_ExprNamespace": ["parse", "strptime", "fromisocalendar", "add", "to_datetime", "replace", "round", "year", "as_unit", "tz_localize", "timedf", "isocalendar", "diff", "add_delta", "strftime"]
+  },
+  "extra": [
+    {"id": "plain", "group": "output", "call": "plain_series(x)"},
+    {"id": "mixed-add", "group": "transform", "call": "x.add(months=1, days=2)"},
+    {"id": "column", "group": "transform", "call": "x.add(days=offsets)"},
+    {"id": "regional", "group": "transform", "call": "regional.add(days=1)"},
+    {"id": "utc", "group": "timezone", "call": "aware.tz_convert(ny)"},
+    {"id": "masked", "group": "query", "call": "masked.year"},
+    {"id": "min", "group": "query", "call": "minimum.year"},
+    {"id": "chunks", "group": "period", "call": "chunks.pldt.round('15min')"},
+    {"id": "column-expr", "group": "transform", "expr": "pl.col('s').pldt.add(days=pl.col('offsets'))"},
+    {"id": "regional-expr", "group": "timezone", "expr": "pl.col('regional').pldt.tz_convert('UTC')"},
+    {"id": "masked-expr", "group": "query", "expr": "pl.col('masked').pldt.year"},
+    {"id": "min-expr", "group": "query", "expr": "pl.col('minimum').pldt.year"},
+    {"id": "chunks-expr", "group": "period", "expr": "pl.col('chunks').pldt.round('15min')"},
+    {"id": "callback", "group": "binary", "call": "x + callback"},
+    {"id": "invalid", "group": "transform", "call": "x.add(days=True)", "error": "TypeError"},
+    {"id": "collision", "group": "output", "call": "minimum.to_numpy()", "error": "OverflowError"}
+  ]
+}

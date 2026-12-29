@@ -20,7 +20,7 @@ pub(crate) fn has_row_protocol(data: &Bound<'_, PyAny>) -> bool {
 
 pub(crate) fn numpy_code(name: &str) -> PyResult<i32> {
     crate::numpy_scalar::unit_code(name)
-        .ok_or_else(|| crate::error_context::type_error("unsupported native temporal unit"))
+        .ok_or_else(|| crate::error_context::value_error("unsupported native temporal unit"))
 }
 pub(crate) fn span(ticks: i64, code: i32, multiplier: i32) -> PyResult<Value> {
     let scale = span_scale(code, multiplier)?;
@@ -37,9 +37,7 @@ pub(crate) fn span_scale(code: i32, multiplier: i32) -> PyResult<i128> {
             "invalid temporal unit multiplier",
         ));
     }
-    let scale = crate::numpy_scalar::duration_scale(code).ok_or_else(|| {
-        crate::error_context::type_error("fixed durations support W, D, h, m, s, ms, us and ns")
-    })?;
+    let scale = crate::numpy_scalar::fixed_duration_scale(code)?;
     Ok(i128::from(multiplier) * scale)
 }
 
@@ -81,7 +79,6 @@ pub(crate) fn read(value: &Bound<'_, PyAny>, unit: &mut Unit) -> PyResult<Option
             ignoretz: false,
             isoformat: true,
             strict: false,
-            iso_only: false,
             cfg: None,
             input_unit: Unit::Second,
         };
@@ -134,7 +131,13 @@ pub(crate) fn column_callback(
     // genuine inherited C arithmetic slot proves no Python override needs
     // dispatch. Slot changes are observed afresh, not cached by class name.
     let actual = unsafe { pyo3::ffi::Py_TYPE(value.as_ptr()) };
-    if actual == bases.0.as_type_ptr() || actual == bases.1.as_type_ptr() {
+    if actual == bases.0.as_type_ptr()
+        || actual == bases.1.as_type_ptr()
+        || bases
+            .2
+            .as_ref()
+            .is_some_and(|base| crate::py_ffi::exact_type(value, base))
+    {
         return Ok(None);
     }
     let name = if reflected {

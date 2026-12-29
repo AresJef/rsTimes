@@ -6,6 +6,8 @@ import pytest
 from rstimes import Configs, Pddt, Pldt, Pydt, parse, parse_str, parse_to_epoch
 from rstimes.errors import ParseError
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 class StoredText(str):
     def __str__(self):

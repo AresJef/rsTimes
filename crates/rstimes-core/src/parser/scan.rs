@@ -22,7 +22,7 @@ fn ctl(t: &[u32]) -> bool {
 fn week_sep(ch: u32) -> bool {
     ch == 87 || ch == 119
 }
-/// Convert an ordinal already bounded by ordinal_day or week_date.
+/// Convert an ordinal already bounded by ordinal_day.
 #[inline]
 fn doy_date(year: i32, doy: i32) -> (i32, i32, i32) {
     const STARTS: [i32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
@@ -38,31 +38,24 @@ fn doy_date(year: i32, doy: i32) -> (i32, i32, i32) {
     }
     (year, month, rest - start + 1)
 }
-fn week_date(year: i32, week: i32, weekday: i32) -> (i32, i32, i32) {
-    let jan1 = crate::calendar::ordinal(year as i64, 1, 1);
-    let jan4 = jan1 + 3;
-    let monday = jan4 - (jan4 - 1).rem_euclid(7);
-    let target = monday + (week as i64 - 1) * 7 + (weekday as i64 - 1);
-    let mut doy = (target - jan1 + 1) as i32;
-    if doy < 1 {
-        let y = year - 1;
-        doy += 365 + i32::from(crate::calendar::leap(y as i64));
-        doy_date(y, doy)
-    } else if doy > 365 + i32::from(crate::calendar::leap(year as i64)) {
-        doy_date(
-            year + 1,
-            doy - 365 - i32::from(crate::calendar::leap(year as i64)),
-        )
-    } else {
-        doy_date(year, doy)
-    }
+/// Bound the week before reading the weekday, preserving first-error order.
+fn iso_week_number<P: Policy>(f: &Fields<P>, year: i32, week: i32) -> ParseResult<(i64, i32)> {
+    let (jan1, maximum) = crate::calendar::iso_year_start(i64::from(year))
+        .map_err(|message| ParseError::Overflow(message.into()))?;
+    Ok((
+        jan1,
+        f.bounded("ISO week", i64::from(week), 1, maximum as i32)?,
+    ))
 }
-/// Validate raw ISO fields before converting them to a calendar date.
-fn iso_week_number<P: Policy>(f: &Fields<P>, year: i32, week: i32) -> ParseResult<i32> {
-    let weekday = (crate::calendar::ordinal(i64::from(year), 1, 1) - 1).rem_euclid(7);
-    let maximum =
-        52 + i32::from(weekday == 3 || (weekday == 2 && crate::calendar::leap(i64::from(year))));
-    f.bounded("ISO week", i64::from(week), 1, maximum)
+
+fn week_date((jan1, week): (i64, i32), weekday: i32) -> ParseResult<(i32, i32, i32)> {
+    let [year, month, day] =
+        crate::calendar::iso_ordinal_from_year_start(jan1, i64::from(week), i64::from(weekday))
+            .and_then(crate::calendar::from_ordinal)
+            .map_err(|message| ParseError::Overflow(message.into()))?;
+    let year = i32::try_from(year)
+        .map_err(|_| ParseError::Overflow("parsed year exceeds native integer range".into()))?;
+    Ok((year, month as i32, day as i32))
 }
 
 fn ordinal_day<P: Policy>(f: &Fields<P>, year: i32, day: i32) -> ParseResult<i32> {
@@ -95,7 +88,7 @@ fn iso_date<P: Policy>(
         let suffix = input.get(end);
         if end < n
             && !matches!(suffix, 84 | 116)
-            && (date_sep(suffix) || (!P::ISO_ONLY && (ascii_letter(suffix) || suffix > 127)))
+            && (date_sep(suffix) || ascii_letter(suffix) || suffix > 127)
         {
             return Ok(None);
         }
@@ -104,7 +97,8 @@ fn iso_date<P: Policy>(
         }
         let y = f.year_value(i64::from(y))?;
         if end >= 15 {
-            uint(&input.range(0, end))?;
+            // The complete run is already known to contain only ASCII digits.
+            (0..end).try_fold(0_i64, |value, index| append_digit(value, input.get(index)))?;
             return Err(ParseError::Value(
                 "Unsupported compact calendar length; use a supported date/time form.".into(),
             ));
@@ -135,18 +129,16 @@ fn iso_date<P: Policy>(
         if date_sep(c4) {
             // The normal two-digit month already has its delimiter in position 7.
             // Only other shapes need the complete-field fallback scan.
-            if !date_sep(input.get(7)) {
+            let c7 = input.get(7);
+            if !date_sep(c7) {
                 let end = (5..n).find(|&index| !digit(input.get(index))).unwrap_or(n);
                 if end != 7 && end < n && date_sep(input.get(end)) {
                     return Ok(None);
                 }
             }
-            if P::ISO_ONLY && c4 != 45 {
-                return Err(ParseError::Value("ISO dates use a hyphen separator".into()));
-            }
             if n < 8 {
                 let month = input.number(5, 2, 1, 12);
-                if !P::ISO_ONLY && c4 != 46 && y > 99 && month > 0 {
+                if c4 != 46 && y > 99 && month > 0 {
                     // Preserve the general scanner's two calendar slots so default
                     // completion, strict checks and error representations agree.
                     f.ymd = [y, month, -1];
@@ -157,11 +149,7 @@ fn iso_date<P: Policy>(
                 }
                 return Ok(None);
             }
-            let c7 = input.get(7);
             if date_sep(c7) {
-                if P::ISO_ONLY && c7 != 45 {
-                    return Err(ParseError::Value("ISO dates use a hyphen separator".into()));
-                }
                 let m = input.number(5, 2, 0, 99);
                 let d = input.number(8, 2, 0, 99);
                 if m < 0 || d < 0 {
@@ -190,7 +178,7 @@ fn iso_date<P: Policy>(
                 };
                 let w = iso_week_number(f, y, w)?;
                 let wd = f.bounded("ISO weekday", i64::from(wd), 1, 7)?;
-                (year, month, day) = week_date(y, w, wd);
+                (year, month, day) = week_date(w, wd)?;
                 pos = p;
             } else if digit(c7) {
                 let doy = input.number(5, 3, 0, 999);
@@ -231,7 +219,7 @@ fn iso_date<P: Policy>(
             };
             let w = iso_week_number(f, y, w)?;
             let wd = f.bounded("ISO weekday", i64::from(wd), 1, 7)?;
-            (year, month, day) = week_date(y, w, wd);
+            (year, month, day) = week_date(w, wd)?;
             pos = p;
         } else {
             return Ok(None);
@@ -273,10 +261,7 @@ fn iso_time<P: Policy>(
     if start == n {
         return Ok(n);
     }
-    if start < 7
-        || n - start < if P::ISO_ONLY { 3 } else { 6 }
-        || !matches!(input.get(start), 32 | 84 | 116)
-    {
+    if start < 7 || n - start < 6 || !matches!(input.get(start), 32 | 84 | 116) {
         return Ok(start);
     }
     let h = input.number(start + 1, 2, 0, 99);
@@ -297,35 +282,27 @@ fn iso_time<P: Policy>(
                 after_number += 1;
             }
         }
-        if !P::ISO_ONLY
-            && ((ascii_letter(input.get(after_number))
-                && !matches!(input.get(after_number), 90 | 122))
-                || input.get(after_number) > 127)
-        {
+        let after = input.get(after_number);
+        if (ascii_letter(after) && !matches!(after, 90 | 122)) || after > 127 {
             return Ok(start);
         }
         if input.get(end) == 58 && end != start + 3 {
             return Ok(start);
         }
     }
-    let (m, s, mut p) = if P::ISO_ONLY
-        && (n == start + 3 || matches!(clock_separator, 32 | 43 | 45 | 44 | 46 | 90 | 122))
-    {
-        (0, 0, start + 3)
-    } else if clock_separator == 58 {
+    let (m, s, mut p) = if clock_separator == 58 {
         let minute = input.number(start + 4, 2, 0, 99);
-        if input.get(start + 6) == 58 {
+        let minute_suffix = input.get(start + 6);
+        if minute_suffix == 58 {
             (minute, input.number(start + 7, 2, 0, 99), start + 9)
         } else {
             // Fractional minutes retain the general grammar's conversion.
             // A following numeric offset is a separate field, never seconds.
-            if !P::ISO_ONLY && matches!(input.get(start + 6), 44 | 46) {
+            if matches!(minute_suffix, 44 | 46) {
                 return Ok(start);
             }
             (minute, 0, start + 6)
         }
-    } else if P::ISO_ONLY && n >= start + 5 && (n == start + 5 || !digit(input.get(start + 5))) {
-        (input.number(start + 3, 2, 0, 99), 0, start + 5)
     } else {
         (
             input.number(start + 3, 2, 0, 99),
@@ -464,18 +441,22 @@ pub(super) fn kind(t: &[u32]) -> i32 {
         1
     }
 }
+fn append_digit(value: i64, ch: u32) -> ParseResult<i64> {
+    value
+        .checked_mul(10)
+        .and_then(|v| v.checked_add(i64::from(ch - 48)))
+        .ok_or_else(|| ParseError::Overflow("integer overflow parsing numeric token".into()))
+}
+
 fn uint(t: &[u32]) -> ParseResult<i64> {
-    let mut v = 0_i64;
+    let mut value = 0;
     for &ch in t {
         if !digit(ch) {
             return Ok(-1);
         }
-        v = v
-            .checked_mul(10)
-            .and_then(|v| v.checked_add((ch - 48) as i64))
-            .ok_or_else(|| ParseError::Overflow("integer overflow parsing numeric token".into()))?;
+        value = append_digit(value, ch)?;
     }
-    Ok(v)
+    Ok(value)
 }
 /// Recognize a short calendar token and read its value in the same pass.
 fn small_calendar_number(t: &[u32]) -> Option<i64> {
@@ -800,7 +781,7 @@ fn resolve_iso_calendar<P: Policy>(
             advance += 2;
         }
         let weekday = f.bounded("ISO weekday", i64::from(weekday), 1, 7)?;
-        let (year, month, day) = week_date(year, number, weekday);
+        let (year, month, day) = week_date(number, weekday)?;
         (year, month, day, advance)
     } else {
         let raw = i32::try_from(uint(marker)?)
@@ -1258,7 +1239,7 @@ fn iso_week<P: Policy>(
         super::resolve::complete_year(year, f.century_specified, f.strict(), reference_year)?;
     let w = iso_week_number(f, year, w)?;
     let wd = f.bounded("ISO weekday", i64::from(wd), 1, 7)?;
-    let (calendar_year, m, d) = week_date(year, w, wd);
+    let (calendar_year, m, d) = week_date(w, wd)?;
     if f.yidx >= 0 {
         f.ymd[f.yidx as usize] = calendar_year;
     }
@@ -1448,6 +1429,9 @@ struct Current<'a, Q> {
     lookup: &'a mut Q,
 }
 impl<Q: RuleLookup> RuleLookup for Current<'_, Q> {
+    fn classify(&self, token: &[u32]) -> Option<super::rules::Classification> {
+        self.lookup.classify(token)
+    }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
         if let Some(hit) = self.hit
             && std::ptr::eq(self.token, token)
@@ -1479,13 +1463,33 @@ pub(super) fn process_tokens<P: Policy>(
                 hit: lookup.classify(token),
                 lookup,
             };
-            let handled = month(tokens, &mut i, fields, lookup)?
-                || iso_week(tokens, &mut i, fields, reference_year)?
-                || weekday(tok(tokens, i, 0), fields, lookup)?
-                || ampm(tokens, i, fields, lookup)?
-                || tzname(tokens, &mut i, fields, lookup, ignoretz)?;
-            if !handled {
-                tzoffset(tokens, &mut i, fields, ignoretz, None)?;
+            if let Some(hit) = lookup.hit
+                && !matches!(token, [87 | 119 | 43 | 45])
+            {
+                match hit.route() {
+                    Some(Rule::Month) => {
+                        month(tokens, &mut i, fields, lookup)?;
+                    }
+                    Some(Rule::Weekday) => {
+                        weekday(token, fields, lookup)?;
+                    }
+                    Some(Rule::Ampm) => {
+                        ampm(tokens, i, fields, lookup)?;
+                    }
+                    Some(Rule::Tz | Rule::Utc) => {
+                        tzname(tokens, &mut i, fields, lookup, ignoretz)?;
+                    }
+                    None | Some(Rule::Jump | Rule::Pertain | Rule::Hms | Rule::HmsContains) => {}
+                }
+            } else {
+                let handled = month(tokens, &mut i, fields, lookup)?
+                    || iso_week(tokens, &mut i, fields, reference_year)?
+                    || weekday(tok(tokens, i, 0), fields, lookup)?
+                    || ampm(tokens, i, fields, lookup)?
+                    || tzname(tokens, &mut i, fields, lookup, ignoretz)?;
+                if !handled {
+                    tzoffset(tokens, &mut i, fields, ignoretz, None)?;
+                }
             }
         }
         i += 1;

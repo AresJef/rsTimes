@@ -11,13 +11,31 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
+use pyo3::types::PyString;
 
 static HELPERS: PyOnceLock<[Py<PyAny>; 7]> = PyOnceLock::new();
+
+#[cfg(test)]
+fn test_module(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+    // Concurrent cache candidates must never share a sys.modules dictionary.
+    let module = PyModule::new(py, "_rstimes_error_tests")?;
+    py.run(
+        pyo3::ffi::c_str!(include_str!("../src/rstimes/errors.py")),
+        Some(&module.dict()),
+        None,
+    )?;
+    Ok(module)
+}
 
 /// Prepare callback-capable helper lookups before publishing the shared cache.
 fn helper<'py>(py: Python<'py>, index: usize) -> PyResult<&'py Bound<'py, PyAny>> {
     let helpers = crate::python_cache::get_or_prepare(&HELPERS, py, || {
+        #[cfg(not(test))]
         let module = py.import("rstimes.errors")?;
+        // The Rust-only CI job runs before building a wheel. Exercise the
+        // actual inline helpers without importing a stale installed extension.
+        #[cfg(test)]
+        let module = test_module(py)?;
         Ok::<_, PyErr>([
             module.getattr("_own_error")?.unbind(),
             module.getattr("_external_error")?.unbind(),
@@ -390,27 +408,158 @@ pub(crate) fn argument_text<'a>(
     match text.to_str() {
         Ok(value) => Ok(value),
         Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(text.py()) => {
-            Err(invalid_unicode(text, parameter)?)
+            let translated = value_error("contains an unpaired surrogate");
+            translated.set_cause(text.py(), Some(error));
+            Err(unicode_argument(text, translated, "", parameter))
         }
         Err(error) => Err(error),
     }
 }
 
 #[cold]
-pub(crate) fn unicode_preview(text: &Bound<'_, pyo3::types::PyString>) -> PyResult<String> {
-    use crate::parser::text::{CharacterRead, TextView, unicode};
-    let py = text.py();
-    let view = TextView::new(text);
-    let fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
-    helper(py, 5)?.call1((fragment, view.len()))?.extract()
+pub(crate) fn unicode_preview(text: &Bound<'_, PyString>) -> PyResult<String> {
+    preview_string(text)?.extract()
 }
 
 #[cold]
-fn invalid_unicode(text: &Bound<'_, pyo3::types::PyString>, parameter: &str) -> PyResult<PyErr> {
+fn preview_string<'py>(text: &Bound<'py, PyString>) -> PyResult<Bound<'py, PyString>> {
+    use crate::parser::text::{CharacterRead, TextView, unicode};
     let py = text.py();
-    let preview = unicode_preview(text)?;
-    let error = value_error("contains an unpaired surrogate");
-    let contextual =
-        helper(py, 2)?.call1((error.value(py), "", parameter, py.None(), true, preview))?;
-    Ok(PyErr::from_value(contextual))
+    let view = TextView::new(text);
+    let fragment;
+    let bounded = if view.len() <= 96 && text.is_exact_instance_of::<PyString>() {
+        text
+    } else {
+        fragment = unicode(py, &CharacterRead::range(&view, 0, view.len().min(96)))?;
+        &fragment
+    };
+    Ok(helper(py, 5)?
+        .call1((bounded, view.len()))?
+        .cast_into::<PyString>()?)
+}
+
+/// Supply a bounded builtin fragment even when the source overrides display hooks.
+#[cold]
+pub(crate) fn unicode_argument(
+    text: &Bound<'_, pyo3::types::PyString>,
+    error: PyErr,
+    entry: &str,
+    parameter: &str,
+) -> PyErr {
+    let py = text.py();
+    if fast_critical(py, &error) {
+        return error;
+    }
+    match preview_string(text).and_then(|preview| {
+        helper(py, 2)?.call1((error.value(py), entry, parameter, py.None(), true, preview))
+    }) {
+        Ok(value) => PyErr::from_value(value),
+        Err(secondary) => secondary,
+    }
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn param_error(reject: crate::numeric::ParamReject) -> PyErr {
+    use crate::numeric::ParamReject::*;
+    match reject {
+        BoolDisallowed => type_error("boolean values are not accepted as numbers"),
+        FloatDisallowed => type_error("unsupported floating-point input"),
+        TextOrBufferDisallowed => type_error("text and byte buffers are not numeric inputs"),
+        UnsupportedType => type_error("an integer is required for index conversion"),
+        Overflow => overflow("integer exceeds the supported range"),
+        InvalidClosedOption => value_error("expected one of the permitted values"),
+        Callback(error) => error,
+    }
+}
+
+#[cold]
+#[inline(never)]
+pub(crate) fn from_param_reject(
+    py: Python<'_>,
+    reject: crate::numeric::ParamReject,
+    entry: &str,
+    parameter: &str,
+    value: &Bound<'_, PyAny>,
+    index: Option<usize>,
+) -> PyErr {
+    let error = param_error(reject);
+    match index {
+        Some(row) => item(py, error, entry, parameter, row, Some(value), false),
+        None => argument(py, error, entry, parameter, value),
+    }
+}
+
+#[cold]
+pub(crate) fn preview_codepoints(py: Python<'_>, points: &[u32]) -> PyResult<String> {
+    let fragment = crate::parser::text::unicode(py, &points[..points.len().min(96)])?;
+    helper(py, 5)?.call1((fragment, points.len()))?.extract()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_helpers_keep_one_ownership_token() -> PyResult<()> {
+        Python::initialize();
+        let start = std::sync::Barrier::new(4);
+        let results = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        Python::attach(|py| {
+                            // Exercise preparation even when another test warmed HELPERS.
+                            let candidate = test_module(py)?;
+                            let error = value_error("invalid unit");
+                            assert!(error.get_type(py).is(py.get_type::<PyValueError>()));
+                            let globals = helper(py, 0)?.getattr("__globals__")?;
+                            let token = globals.get_item("_OWN_TOKEN")?;
+                            let origin = error
+                                .value(py)
+                                .getattr(globals.get_item("_ORIGIN_KEY")?.cast::<PyString>()?)?;
+                            assert!(origin.get_item(0)?.is(&token));
+                            assert!(
+                                !py.import("sys")?
+                                    .getattr("modules")?
+                                    .contains("_rstimes_error_tests")?
+                            );
+                            Ok((candidate.unbind(), globals.unbind(), token.unbind()))
+                        })
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<PyResult<Vec<_>>>()
+        })?;
+        Python::attach(|py| {
+            for (i, (candidate, globals, token)) in results.iter().enumerate() {
+                for (other, _, _) in &results[..i] {
+                    assert!(!candidate.is(other));
+                }
+                assert!(globals.is(&results[0].1));
+                assert!(token.is(&results[0].2));
+                assert!(globals.bind(py).get_item("_OWN_TOKEN")?.is(token));
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn preview_bounds_before_unicode_construction() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let mut points = [0x61; 1000];
+            points[0] = 0xd800;
+            points[96] = u32::MAX;
+            let text = preview_codepoints(py, &points)?;
+            assert!(text.starts_with("'\\ud800"));
+            assert!(text.ends_with("(length 1000)"));
+            assert!(text.len() <= 120);
+            Ok(())
+        })
+    }
 }

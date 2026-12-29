@@ -3,12 +3,17 @@
 Default resolution, standard properties, strict errors, NaT fixes and fixed-unit
 precision are checked independently; they are approved differences.
 """
+from importlib.util import find_spec
 import numpy as np
 import pandas as pd
 import pytest
 from rstimes import Pddt
 
-pytestmark=pytest.mark.skipif(not pd.__version__.startswith('2.3.'),reason='official 3.1.0 comparison uses its compatible fixed pandas 2.3 environment')
+pytestmark = [
+    pytest.mark.oracle,
+    pytest.mark.pandas,
+    pytest.mark.skipif(find_spec("cytimes") is None, reason="official comparison requires cytimes"),
+]
 
 CASES=[
  ('to_curr_year',(),{'month':'Feb','day':31}),('to_prev_year',(),{}),('to_next_year',(),{}),

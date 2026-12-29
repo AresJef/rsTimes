@@ -25,9 +25,9 @@ fn _pddt_diff<'py>(
     aware: bool,
     target: &Bound<'py, PyAny>,
     column: bool,
-    unit: &str,
+    unit: &Bound<'_, PyString>,
     absolute: bool,
-    inclusive: &str,
+    inclusive: &Bound<'_, PyString>,
     buffer: Option<super::buffer::InputBytes<'py>>,
     storage: Option<&str>,
     date_unit: Option<&str>,
@@ -41,31 +41,19 @@ fn _pddt_diff<'py>(
         return Err(crate::error_context::runtime("invalid source date buffer"));
     }
     let source_unit = crate::epoch::parse_unit(source_unit)?;
-    let plan = Bucket::parse(unit).map_err(|e| {
-        crate::error_context::argument(
-            py,
-            boundary_count_error(e),
-            ENTRY,
-            "unit",
-            PyString::new(py, unit).as_any(),
-        )
+    let plan = Bucket::parse(crate::error_context::argument_text(unit, "unit")?).map_err(|e| {
+        crate::error_context::unicode_argument(unit, boundary_count_error(e), ENTRY, "unit")
     })?;
-    let adjustment = Inclusive::parse(inclusive)
+    let adjustment = Inclusive::parse(crate::error_context::argument_text(inclusive, "inclusive")?)
         .map_err(|error| {
-            crate::error_context::argument(
-                py,
+            crate::error_context::unicode_argument(
+                inclusive,
                 boundary_count_error(error),
                 ENTRY,
                 "inclusive",
-                PyString::new(py, inclusive).as_any(),
             )
         })?
         .adjustment();
-    if target.is_instance_of::<PyBytes>() || target.is_instance_of::<pyo3::types::PyByteArray>() {
-        return Err(crate::error_context::type_error(
-            "byte strings are not date targets",
-        ));
-    }
     let count = data.len() / 8;
     let opts = Options {
         default: None,
@@ -74,11 +62,11 @@ fn _pddt_diff<'py>(
         ignoretz: false,
         isoformat: true,
         strict: false,
-        iso_only: false,
         cfg: None,
         input_unit: Unit::Second,
     };
     let targets = if let Some(bytes) = &buffer {
+        crate::date_input::reject_binary_buffer(target)?;
         let bytes = bytes.as_slice()?;
         if bytes.len() % 8 != 0
             || bytes.len() / 8 != count
@@ -183,7 +171,10 @@ fn _pddt_diff<'py>(
             values.push(value);
         }
         Column::Values(values)
-    } else if crate::date_input::InputRole::DateTarget.scalar(target, column)? {
+    } else if crate::date_input::InputRole::DateTarget
+        .scalar(target, column)
+        .map_err(|error| crate::error_context::argument(py, error, ENTRY, "dtobj", target))?
+    {
         Column::Scalar(
             read(target, &opts)
                 .and_then(|value| domain(value, aware))
@@ -191,7 +182,7 @@ fn _pddt_diff<'py>(
         )
     } else {
         let iterator = target.try_iter().map_err(crate::error_context::external)?;
-        let mut values = vector(count)?;
+        let mut values = super::common::input_vector(target, count)?;
         for (i, item) in iterator.enumerate() {
             let item = item
                 .map_err(crate::error_context::external)
@@ -203,6 +194,7 @@ fn _pddt_diff<'py>(
                     "target column length must equal source length",
                 ));
             }
+            super::common::reserve_next(&mut values)?;
             values.push(
                 read(&item, &opts)
                     .and_then(|value| domain(value, aware))

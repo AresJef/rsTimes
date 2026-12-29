@@ -6,6 +6,9 @@ import pandas as pd
 import pytest
 from rstimes import Pydt, parse_to_epoch
 
+pytestmark = pytest.mark.pandas
+
+
 OPERATIONS = {
     'eq': operator.eq, 'ne': operator.ne, 'lt': operator.lt,
     'le': operator.le, 'gt': operator.gt, 'ge': operator.ge,

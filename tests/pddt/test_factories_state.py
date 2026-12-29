@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('name,value,expected',[
  ('fromordinal',719163,'1970-01-01'),('fromseconds',1.5,'1970-01-01 00:00:01.5'),
  ('frommicroseconds',1500000,'1970-01-01 00:00:01.5'),

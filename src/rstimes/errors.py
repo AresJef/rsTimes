@@ -1,18 +1,71 @@
 """Library exception types and optional-dependency warning classes.
 
-Import these classes from rstimes.errors. Other failures raise standard Python
-exceptions (TypeError, ValueError, OverflowError). Exceptions raised by host
-libraries or user callbacks keep their original type and message; an attached
-note may record which rsTimes call was in progress.
+Import these classes from rstimes.errors. Choose the exception class to catch
+by the kind of failure you want to handle:
+
+- ParseError (subclasses RstimesError and ValueError): date/time text cannot be
+  parsed under valid rules — including free-form parsing, strptime and
+  fromisoformat text failures across Pydt, Pddt, and Pldt, unavailable
+  registered timezone names, and invalid UTC offsets in Polars Series text.
+  Catch ParseError before ValueError when separating bad input text from
+  invalid options or timezone state.
+- ConfigError (subclasses RstimesError and ValueError): invalid Configs token,
+  mapping value, timezone key, or cross-table conflict. Failed edits leave the
+  existing Configs unchanged. Catch ConfigError before ValueError.
+- OverflowError: valid parsed dates whose year falls outside 1..9999 for narrow
+  targets (datetime, Pydt, parse_str/parse with default or Pydt),
+  Pddt.datetime() and Pddt.date exports, parse_to_epoch coordinate overflow,
+  Pldt.combine, Pldt.pldt.diff, or Series.pldt.diff text overflow, arithmetic
+  or calendar-shift overflow, or container capacity limits. Direct component construction or
+  replacement with an out-of-range calendar field (such as Pydt(10000, 1, 1) or
+  dt.replace(year=10000)) raises ValueError instead, unless an integer argument
+  itself exceeds the supported native integer range. Recover from overflow by
+  keeping wide-year columns or choosing a wider unit.
+- ValueError: out-of-range calendar or clock components in direct construction
+  or replace(), invalid format strings (rejected when the format is compiled,
+  including on empty columns and during Polars Expr creation — for example,
+  %G without %V or %G combined with %j), invalid timezone state (localizing an
+  already aware column, converting a naive column, or passing an unsupported
+  source timezone to Pldt), invalid units or unsupported NumPy units (ps, fs,
+  as, or generic except valid generic NaT), unpaired surrogates where UTF-8
+  encoding is required (for example, dt.to_start_of("\\ud800") or invalid unit
+  or locale text, with the original UnicodeEncodeError preserved as __cause__;
+  by contrast, parse_str("\\ud800") raises ParseError,
+  Configs.add_tzone("\\ud800") raises ConfigError, and valid single-character
+  ISO separators or literal format characters in Pydt.strftime succeed), or
+  invalid restored state length, version, or core field values.
+- TypeError: unsupported argument types (including booleans in numeric slots,
+  floats in integer-only slots, non-NaN floats such as 1.0 or infinities in
+  bare-tick slots — whereas float("nan") in bare-tick inputs is preserved as
+  missing NaT in Pddt or null in Pldt — binary buffers, Decimal, and Fraction),
+  invalid keyword arguments, mixing naive and aware datetimes in arithmetic or
+  ordered comparisons, or wrong container/key types in Pydt.__setstate__.
+- RuntimeError: concurrent write conflict on a shared Configs instance,
+  Pldt.__array__(copy=False) when a copy is unavoidable, LC_TIME changing
+  during format compilation, or a conflicting .pldt namespace registration.
+- ImportError: top-level optional dependency missing (pandas, polars, or
+  python-dateutil); nested load failures keep their original exception.
+- polars.exceptions.ComputeError: planning and execution failures inside Polars
+  Expr.pldt pipelines (prefixed with Expr.pldt.<method>:; execution reports
+  batch-local item positions rather than source row numbers). Creation-time
+  option and format checks still raise Python exceptions immediately.
+- External callbacks and host delegation: exceptions raised by user callbacks
+  (such as dtclass, __index__, custom subclasses, or attribute setters) and
+  fully delegated host methods keep their original exception object, type, and
+  cause chain; a note may record the enclosing rsTimes call.
 """
 
 from __future__ import annotations
 
 __all__: list[str]
 
-from collections.abc import Sized
 from concurrent.futures import CancelledError as _CancelledError
-from typing import NoReturn, TypeVar, cast
+from threading import local
+from weakref import ref
+from typing import TYPE_CHECKING, NoReturn, TypeVar, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Sized
 
 _Error = TypeVar("_Error", bound=BaseException)
 
@@ -23,31 +76,74 @@ class RstimesError(Exception):
     Parameters
     ----------
     *args : object
-        Failure details, as for a standard Python exception.
+        Failure details naming the public call, parameter, and bounded input
+        preview when available.
 
     Notes
     -----
     RstimesError is the parent of ParseError and ConfigError. It does not catch
     every failure from a library call: TypeError, ValueError, OverflowError,
-    and host or callback exceptions keep their own exception types.
+    ImportError, RuntimeError, Polars ComputeError during planning/execution,
+    and host or user-callback exceptions keep their own exception types and
+    cause chains.
     """
 
 
 class ParseError(RstimesError, ValueError):
-    """Raised when rsTimes cannot interpret text under the requested parsing rules.
+    """Raised when rsTimes cannot interpret text as a date or time under valid parsing rules.
 
     Parameters
     ----------
     *args : object
-        Details naming the public call and the failing field or input preview.
+        Details naming the public call and the failing field, position, or
+        bounded input preview.
 
     Notes
     -----
-    Subclasses both RstimesError and ValueError. Raised for unrecognized text,
-    missing required date parts, invalid or conflicting fields in strict mode,
-    and unregistered timezone names. Errors raised later by the target result
-    constructor (such as datetime or Pydt) keep that constructor's exception
-    type instead.
+    Subclasses both RstimesError and ValueError, so existing except ValueError
+    handlers still catch it; place except ParseError before except ValueError
+    when you want to handle bad text separately from invalid options, format
+    strings, or timezone state.
+
+    Raised for unrecognized text, missing required date parts, strict-mode
+    conflicts, strptime and fromisoformat text mismatches across Pydt, Pddt,
+    and Pldt, unavailable registered timezone names, and invalid text UTC
+    offsets in Polars Series.
+
+    Distinct failures use other exception types so you can choose the right
+    recovery step:
+
+    - Invalid format directives (for example, %G without %V or %G with %j)
+      raise ValueError when the format is compiled, including on empty columns
+      and when creating a Polars Expr.
+    - Valid parsed dates whose year falls outside 1..9999 for narrow targets
+      (datetime.datetime, Pydt, or Pddt.date / Pddt.datetime() exports) raise
+      OverflowError; stay in wide-year columns or use parse_to_epoch to keep
+      those values.
+    - Exceptions raised by a custom dtclass constructor or callable propagate
+      unchanged with their original exception object and cause chain.
+
+    Examples
+    --------
+    >>> from rstimes import Pydt, parse_str
+    >>> from rstimes.errors import ParseError
+    >>> try:
+    ...     result = parse_str("not-a-date")
+    ... except ParseError:
+    ...     result = Pydt(2024, 1, 1)
+    >>> result.isoformat()
+    '2024-01-01T00:00:00'
+
+    >>> from rstimes import Pydt
+    >>> from rstimes.errors import ParseError
+    >>> try:
+    ...     Pydt.strptime("2024-01-01", "%G")
+    ... except ParseError:
+    ...     kind = "bad text"
+    ... except ValueError:
+    ...     kind = "invalid format"
+    >>> kind
+    'invalid format'
     """
 
 
@@ -61,9 +157,28 @@ class ConfigError(RstimesError, ValueError):
 
     Notes
     -----
-    Subclasses both RstimesError and ValueError. Unsupported argument types
-    raise TypeError instead, and exceptions from user callbacks keep their
-    original type.
+    Subclasses both RstimesError and ValueError; catch ConfigError before
+    ValueError to handle configuration edits separately. Failed edits leave the
+    existing Configs instance unchanged.
+
+    Unsupported argument types raise TypeError instead, concurrent edits to a
+    shared Configs across threads raise RuntimeError (use copy.copy for an
+    independent copy), and exceptions from user callbacks keep their original
+    type and cause chain. Unknown timezone keys in add_tzone or set_tzone raise
+    ConfigError with zoneinfo.ZoneInfoNotFoundError chained as __cause__.
+
+    Examples
+    --------
+    >>> from rstimes import Configs
+    >>> from rstimes.errors import ConfigError
+    >>> cfg = Configs()
+    >>> try:
+    ...     cfg.add_month("harvest", 13)
+    ... except ConfigError:
+    ...     cfg.add_month("harvest", 10)
+    True
+    >>> cfg.month["harvest"]
+    10
     """
 
 
@@ -72,13 +187,25 @@ class DependencyWarning(UserWarning):
 
     Notes
     -----
-    Subclasses UserWarning, so it can be filtered with Python's warnings
-    module (for example, warnings.filterwarnings("ignore", category=DependencyWarning)).
+    Subclasses UserWarning, so it can be filtered or promoted to an error with
+    Python's warnings module (for example,
+    warnings.filterwarnings("ignore", category=DependencyWarning)). If a
+    warning filter turns DependencyWarning into an error during optional
+    adapter import, the import aborts before namespace registration and can be
+    retried in the same process after relaxing the filter.
 
     Examples
     --------
+    >>> import warnings
+    >>> from rstimes.errors import DependencyWarning
+    >>> with warnings.catch_warnings(record=True) as seen:
+    ...     warnings.filterwarnings("ignore", category=DependencyWarning)
+    ...     warnings.warn("example", DependencyWarning)
+    >>> len(seen)
+    0
+
     See the warning filter example at
-    https://aresjef.github.io/rsTimes/1.2.0/api/errors.html#dependency-warning-filter
+    https://aresjef.github.io/rsTimes/2.0.0/api/errors.html#dependency-warning-filter
     """
 
 
@@ -91,6 +218,8 @@ _OWN_TOKEN = object()
 _ORIGIN_KEY = "_rstimes_failure_origin"
 _EXCEPTION_DICT = BaseException.__dict__["__dict__"]
 _EXCEPTION_ARGS = BaseException.__dict__["args"]
+_IMPORT_MSG = ImportError.__dict__["msg"]
+_PROPAGATION = local()
 _TYPE_NAME = type.__dict__["__name__"]
 
 
@@ -117,7 +246,7 @@ def _preview(value: object, original_length: int | None=None) -> str:
     if kind is float or kind is bool or kind is type(None):
         return repr(value)
     if any(kind is builtin for builtin in (list, tuple, dict, set, frozenset, bytes, bytearray)):
-        return f"<{name}, length {len(cast(Sized, value))}>"
+        return f"<{name}, length {len(cast("Sized", value))}>"
     # A real type name may itself be a str subclass. Read only a bounded
     # prefix through str's builtin implementation before using string methods.
     if type(name) is not str:
@@ -129,6 +258,8 @@ def _own_error(error: _Error, parameter: str | None=None, value: object=None) ->
     """Mark a library-created failure, while its origin is still certain."""
     if _critical(error):
         return error
+    if issubclass(type(error), ImportError):
+        _IMPORT_MSG.__set__(error, None)
     args = _EXCEPTION_ARGS.__get__(error)
     detail = args[0] if len(args) == 1 and type(args[0]) is str else "operation failed"
     preview = None if parameter is None else _preview(value)
@@ -146,16 +277,9 @@ def _external_error(error: _Error) -> _Error:
     origin = dict.get(data, _ORIGIN_KEY)
     if type(origin) is tuple and len(origin) == 4 and origin[0] is _OWN_TOKEN:
         dict.pop(data, _ORIGIN_KEY, None)
-    notes = dict.get(data, "__notes__")
-    if issubclass(type(notes), list):
-        # The real-type check above deliberately bypasses a spoofed __class__.
-        # This cast only describes that proof; it never converts the container.
-        notes = cast(list[object], notes)
-        note = list.__getitem__(notes, -1) if list.__len__(notes) else None
-        if type(note) is _EntryNote:
-            # A previous library note is part of this callback's original error.
-            # Retain its text and identity; the new public call gets its own note.
-            note.active = False
+    # A new callback crossing seals the previous propagation on this thread.
+    # Never retain the exception, traceback, or a user-owned notes list.
+    _PROPAGATION.note = None
     return error
 
 
@@ -165,8 +289,13 @@ class _EntryNote(str):
     field: str
     preview: str | None
     has_value: bool
-    active: bool
     position: tuple[str, int] | None = None
+
+    @property
+    def active(self) -> bool:
+        """Whether this note belongs to the current thread's propagation."""
+        reference = getattr(_PROPAGATION, "note", None)
+        return reference is not None and reference[1]() is self
 
 
 def _external_note(error: _Error, entry: str, parameter: str, preview: str | None,
@@ -174,30 +303,42 @@ def _external_note(error: _Error, entry: str, parameter: str, preview: str | Non
     """Keep one library note while an exception unwinds to its public caller."""
     data = _EXCEPTION_DICT.__get__(error)
     notes = dict.get(data, "__notes__")
-    if issubclass(type(notes), list):
-        notes = cast(list[object], notes)
-        previous = list.__getitem__(notes, -1) if list.__len__(notes) else None
-    else:
-        previous = None
-    # Preserve the existing real-type proof and the original note object.
-    reusable = type(previous) is _EntryNote and previous.active
-    if reusable:
-        previous = cast(_EntryNote, previous)
+    # Only this thread holds the weak reference to its last note. The note
+    # itself serves as a unique token, even when another thread appends later.
+    reference = getattr(_PROPAGATION, "note", None)
+    previous: _EntryNote | None = None
+    if reference is not None and reference[0] == id(error):
+        previous = reference[1]()
+    slot = None
+    if previous is not None and issubclass(type(notes), list):
+        for index, note in enumerate(list.__iter__(cast(list[object], notes))):
+            if note is previous:
+                slot = index
+                break
+    if slot is not None and previous is not None:
         if parameter in ("arguments", "operands") or (position is None and previous.position is not None):
             parameter, preview, has_value = previous.field, previous.preview, previous.has_value
             position = previous.position
     prefix = f"{entry}(): " if entry else ""
     text = _EntryNote(f"{prefix}{parameter}={preview} failed" if has_value
                       else f"{prefix}processing {parameter} failed")
-    text.field, text.preview, text.has_value, text.active = parameter, preview, has_value, True
+    text.field, text.preview, text.has_value = parameter, preview, has_value
     text.position = position
-    if reusable:
-        list.__setitem__(cast(list[object], notes), -1, text)
+    if slot is not None:
+        list.__setitem__(cast(list[object], notes), slot, text)
     else:
         # Use the standard descriptor, bypassing an exception's add_note override.
         # A genuine failure here propagates, including malformed __notes__.
         BaseException.add_note(error, text)
+    _PROPAGATION.note = (id(error), ref(text))
     return error
+
+
+def _is_indexed_slot(parameter: str) -> bool:
+    if not parameter.endswith("]"):
+        return False
+    group, _, index = parameter[:-1].rpartition("[")
+    return bool(group) and index.isascii() and index.isdecimal()
 
 
 def _argument_error(
@@ -216,7 +357,7 @@ def _argument_error(
     prefix = f"{entry}(): " if entry else ""
     if type(origin) is tuple and len(origin) == 4 and origin[0] is _OWN_TOKEN:
         _, detail, field, preview = origin
-        indexed = parameter.startswith(("values[", "data[")) and parameter.endswith("]")
+        indexed = position is not None or _is_indexed_slot(parameter)
         if (field is None or indexed) and parameter not in ("arguments", "operands"):
             field, preview = parameter, (prepared_preview if prepared_preview is not None
                                           else _preview(value)) if has_value else None

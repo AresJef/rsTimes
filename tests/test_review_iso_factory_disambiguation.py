@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
 
 def epoch_millis(value):
     return (value - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
@@ -18,6 +20,7 @@ def epoch_seconds(year, month, day):
     return (ordinal + sum(lengths[:month - 1]) + day - datetime(1970, 1, 1).toordinal()) * 86_400
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("text, hour, minute, offset", (
     ("20000229-11:05", 11, 5, 0),
     ("20000229-13-00", 13, 0, 0),
@@ -41,6 +44,7 @@ def test_pddt_compact_date_time_complete_grammar(text, hour, minute, offset):
     assert scalar.asi8.tolist() == [expected]
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("text, ms", (
     ("20000229-11:05", 951822300000),
     ("20000229-13-00", 951829200000),
@@ -70,6 +74,7 @@ def test_polars_native_iso_factories_agree_with_independent_coordinates(text, ms
         assert values.to_physical().to_list() == ([ms] if index < 2 else [ms, None])
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("text, year, month, day", (
     ("20000229-01-02", 20000229, 1, 2),
     ("20000230-01-02", 20000230, 1, 2),
@@ -89,6 +94,7 @@ def test_pddt_wide_years_keep_precedence_and_final_capacity(text, year, month, d
             Pddt.fromisoformat([text], unit="ms")
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("text, year", (("20000229-01-02", 20000229), ("2000060-01-02", 2000060)))
 def test_polars_full_wide_date_before_capacity(text, year):
     pl = pytest.importorskip("polars")
@@ -105,6 +111,7 @@ def test_polars_full_wide_date_before_capacity(text, year):
         source.select(pl.col("stamp").pldt.fromisoformat(unit="ns")).collect()
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("text", (
     "20000229-25-00", "2001366-13:00", "20000229011-02:30tail", "20000229011-26:30",
 ))
@@ -116,6 +123,7 @@ def test_no_incomplete_or_invalid_compact_parse(text):
         Pddt.fromisoformat([text], unit="ms", tz="UTC")
 
 
+@pytest.mark.pandas
 def test_existing_iso_fast_paths_and_python_code_point():
     pytest.importorskip("pandas")
     from rstimes import Pddt
@@ -156,6 +164,7 @@ def test_shared_week_date_uses_the_same_separator_as_pydt(text, ms):
     assert observed == datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("text,ms", _WEEK_TEXT + _ORDINAL_TEXT)
 def test_new_iso_week_and_ordinal_coordinates_pddt(text, ms):
     pytest.importorskip("pandas")
@@ -171,6 +180,7 @@ def test_new_iso_week_and_ordinal_coordinates_pddt(text, ms):
         assert str(value.tz) == "UTC"
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("text,ms", _WEEK_TEXT + _ORDINAL_TEXT)
 def test_new_iso_week_and_ordinal_coordinates_polars(text, ms):
     pl = pytest.importorskip("polars")
@@ -193,6 +203,7 @@ def test_new_iso_week_and_ordinal_coordinates_polars(text, ms):
         assert value.is_null().to_list() == ([False] if index == 0 else [False, True])
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("text", ("2000-W09-0T13:45", "2000-W09-8T13:45", "2000-W00-13:45",
                                  "2001366013:00", "2000060013:00Ztail"))
 def test_disambiguation_rejects_invalid_calendar_or_unconsumed_tail(text):
@@ -209,6 +220,7 @@ def test_disambiguation_rejects_invalid_calendar_or_unconsumed_tail(text):
         source.select(expr).collect()
 
 
+@pytest.mark.polars
 def test_compact_extended_iso_preserves_nano_and_one_separator_code_point():
     pl = pytest.importorskip("polars")
     from rstimes import Pldt
@@ -245,6 +257,7 @@ _S02_COMPACT_TIME = (
 )
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("text,unit,tick", _S02_COMPACT_TIME)
 def test_s02_compact_time_pddt_keeps_the_complete_date_and_clock(text, unit, tick):
     pytest.importorskip("pandas")
@@ -261,6 +274,7 @@ def test_s02_compact_time_pddt_keeps_the_complete_date_and_clock(text, unit, tic
     assert column.isna().tolist() == [False, True]
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("text,unit,tick", _S02_COMPACT_TIME)
 def test_s02_compact_time_polars_keeps_the_complete_date_and_clock(text, unit, tick):
     pl = pytest.importorskip("polars")
@@ -282,6 +296,7 @@ def test_s02_compact_time_polars_keeps_the_complete_date_and_clock(text, unit, t
         assert value.is_null().to_list() == ([False] if index == 0 else [False, True])
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("text", (
     "2000022902021234567890123-023023",
     "2000022902021234567890123-01-02",
@@ -299,6 +314,7 @@ def test_s02_valid_wide_fields_keep_original_capacity_error(text):
         frame.select(pl.col("stamp").pldt.fromisoformat(unit="ns", tz="UTC")).collect()
 
 
+@pytest.mark.polars
 def test_s02_implicit_fraction_preserves_declared_precision_and_capacity_position():
     pl = pytest.importorskip("polars")
     from rstimes import Pldt
@@ -316,6 +332,7 @@ def test_s02_implicit_fraction_preserves_declared_precision_and_capacity_positio
         frame.slice(2).lazy().select(expr).collect()
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("clock", ("2021234", "20:21:2345", "20:21:23:45", "2021234Z", "202123.Z"))
 def test_s02_rejects_unfinished_or_unapproved_clock_spellings(clock):
     pl = pytest.importorskip("polars")

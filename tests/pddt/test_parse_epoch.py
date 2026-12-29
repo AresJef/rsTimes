@@ -6,6 +6,9 @@ import pandas as pd
 import pytest
 from rstimes import Configs, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('unit,expected',[('s',-1),('ms',-1),('us',-1),('ns',-1)])
 def test_negative_fraction_floors_once(unit,expected):
     assert parse_to_epoch('1969-12-31T23:59:59.999999999',unit)==expected

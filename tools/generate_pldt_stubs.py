@@ -1,7 +1,6 @@
 """Generate and check the expanded Pldt stubs with the standard library.
 
-Edit the runtime docstrings, the stub declarations, and receiver-specific
-documentation in tools/stubs/pldt_docs.toml.
+Edit declarations, full owner documentation and receiver projections in tools/stubs/.
 """
 
 from __future__ import annotations
@@ -199,13 +198,11 @@ def namespace_doc(args: ast.arguments, role: str,
     return result
 
 
-def render_doc(sections: dict[str, str], *, raises_last: bool = False) -> str:
+def render_doc(sections: dict[str, str]) -> str:
     # NumPy section order also places any newly inserted Notes before Examples.
     order = ("Summary", "Parameters", "Returns", "Raises", "Notes", "Examples")
     if sections.keys() - set(order):
         raise ValueError(f"unsupported Pldt doc sections: {sections.keys() - set(order)}")
-    if raises_last:
-        order = ("Summary", "Parameters", "Returns", "Notes", "Examples", "Raises")
     return "\n\n".join(
         text if name == "Summary" else f"{name}\n{'-' * len(name)}\n{text}"
         for name in order if (text := sections.get(name))
@@ -217,15 +214,30 @@ def expand_docs(text: str, fragments: dict[str, str]) -> str:
     return VERSIONED_LINK.sub(lambda match: f"{match[1]}{DOCS_VERSION}/", expanded)
 
 
-def sections_for(node: ast.ClassDef | ast.FunctionDef, fragments: dict[str, str]) -> dict[str, str]:
-    doc = ast.get_docstring(node)
-    if not doc:
-        raise ValueError(f"missing source docstring: {node.name}")
-    return split_doc(expand_docs(doc, fragments))
+def read_template(filename: str) -> dict:
+    text = (SPEC / filename).read_text(encoding="utf-8")
+    if VERSIONED_LINK.search(text):
+        raise ValueError(f"{filename}: use {{version}} in guide links")
+    return tomllib.loads(text)
+
+
+def owner_docs(owners: dict[str, ast.ClassDef], fragments: dict[str, str]) -> dict[ast.AST, str]:
+    """Bind full text to the declaring node once, before projecting inherited methods."""
+    docs = {}
+    for name, entries in read_template("pldt_sources.toml").items():
+        owner = owners[name]
+        declarations = {node.name: node for node in methods(owner)}
+        for key, text in entries.items():
+            node = owner if key == "__doc__" else declarations[key]
+            doc = expand_docs(text, fragments)
+            if not doc or ast.get_docstring(node, clean=False) != doc.partition("\n")[0]:
+                raise ValueError(f"{name}.{key}: runtime summary differs from template")
+            docs[node] = doc
+    return docs
 
 
 def examples_for(sections: dict[str, str], role: str) -> None:
-    """Select the example for the receiver from a shared runtime docstring."""
+    """Select the example for the receiver from a shared template."""
     if "Examples" not in sections:
         return
     examples = sections["Examples"]
@@ -245,8 +257,8 @@ def examples_for(sections: dict[str, str], role: str) -> None:
         sections["Examples"] = f"See the complete example at\n{match[1]}"
 
 
-def eager_sections(node: ast.FunctionDef, source: ast.FunctionDef, fragments: dict[str, str]) -> dict[str, str]:
-    sections = sections_for(source, fragments)
+def eager_sections(node: ast.FunctionDef, source: str, fragments: dict[str, str]) -> dict[str, str]:
+    sections = split_doc(source)
     if "Parameters" in sections:
         blocks = split_parameters(sections["Parameters"])
         sections["Parameters"] = "\n".join(
@@ -267,17 +279,6 @@ def eager_sections(node: ast.FunctionDef, source: ast.FunctionDef, fragments: di
         sections["Returns"] = fragments["series-result"]
     elif result.startswith("object\n") and returns == "pd.Series":
         sections["Returns"] = "pd.Series" + result.removeprefix("object")
-    if "Raises" in sections:
-        raises = sections["Raises"]
-        if "polars.exceptions.ComputeError" in raises:
-            # The shared methods also describe query evaluation errors.
-            # The eager surface uses the corresponding native exception family.
-            key = "date-errors"
-            if returns == "Self":
-                key = "type-errors"
-            elif "regional" in raises or "named time zone" in raises:
-                key = "value-errors"
-            sections["Raises"] = fragments[key]
     examples_for(sections, "Pldt")
     if node.name == "isocalendar" and (example := sections.get("Examples")):
         example, separator, link = example.partition("\n\nRead the example at ")
@@ -300,14 +301,14 @@ def apply_overrides(sections: dict[str, str], overrides: dict, fragments: dict[s
         sections[section] = expand_docs(replacement, fragments)
 
 
-def apply_runtime_sections(sections: dict[str, str], runtime: ast.FunctionDef,
-                           keys: list[str], role: str, fragments: dict[str, str]) -> None:
-    """Use the namespace's own docstring where its receiver has distinct rules."""
+def apply_owner_sections(sections: dict[str, str], name: str, doc: str,
+                         keys: list[str], role: str) -> None:
+    """Use selected sections from the namespace implementation's template."""
     if not keys:
         return
-    source = sections_for(runtime, fragments)
+    source = split_doc(doc)
     examples_for(source, role)
-    if runtime.name == "isocalendar":
+    if name == "isocalendar":
         # Keep documentation guide links in the role's Notes section.
         source["Examples"] = source["Examples"].split("\n\nRead the example at ", 1)[0]
     for key in keys:
@@ -329,9 +330,7 @@ def render_member(lines: list[str], node: ast.FunctionDef, sections: dict[str, s
     prefix = lines[start:node.body[0].lineno - 1]
     if signature is not None:
         prefix = [line for line in prefix[:-1] if line != "    @classmethod"] + [signature]
-    # The Series add_delta Raises follow its worked examples in the public stub.
-    body = render_doc(sections, raises_last=node.name == "add_delta"
-                      and signature is not None and signature.endswith(" -> _PldtT:"))
+    body = render_doc(sections)
     # Keep the original triple-quoted convention. Escape source-level backslashes.
     body = body.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
     return "\n".join(prefix) + '\n        """' + indent(body, "        ")[8:] + '\n        """\n        ...'
@@ -342,8 +341,10 @@ def render_class(lines: list[str], owner: ast.ClassDef, doc: str) -> str:
     return lines[owner.lineno - 1] + '\n    """' + indent(body, "    ")[4:] + '\n    """'
 
 
-def runtime_modules() -> dict[Path, ast.Module]:
-    sources = [STUB.with_suffix(".py"), *sorted((STUB.parent / "_pldt").glob("*.py"))]
+def runtime_modules(package: Path | None = None) -> dict[Path, ast.Module]:
+    if package is None:
+        package = STUB.parent
+    sources = [package / "pldt.py", *sorted((package / "_pldt").glob("*.py"))]
     return {source: parse(source) for source in sources}
 
 
@@ -351,10 +352,11 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
     source = SPEC / "pldt.pyi.in"
     lines = source.read_text(encoding="utf-8").splitlines()
     concrete, series, expr = classes(parse(source)).values()
-    config = tomllib.loads((SPEC / "pldt_docs.toml").read_text(encoding="utf-8"))
+    config = read_template("pldt_docs.toml")
     fragments = config["fragments"]
     runtime = runtime_modules() if modules is None else modules
     owners = classes(ast.Module(body=[node for tree in runtime.values() for node in tree.body]))
+    sources = owner_docs(owners, fragments)
     concrete_methods = runtime_methods(owners[concrete.name], owners)
     series_methods = runtime_methods(owners[series.name], owners)
     expr_methods = runtime_methods(owners[expr.name], owners)
@@ -363,9 +365,9 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
     member_docs = {}
     common = []
     factories = {}
-    concrete_notes = sections_for(owners[concrete.name], fragments).get("Notes", "").split("\n\n")
+    concrete_notes = split_doc(sources[owners[concrete.name]]).get("Notes", "").split("\n\n")
     for owner, role in ((concrete, "Pldt"), (series, "series"), (expr, "expr")):
-        sections = sections_for(owners[owner.name], fragments)
+        sections = split_doc(sources[owners[owner.name]])
         if role != "Pldt":
             # Shared contract paragraphs may follow a namespace example.
             # Preserve them when the role replaces its example with a guide link.
@@ -374,7 +376,7 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
             if shared_notes:
                 sections["Notes"] = "\n\n".join(filter(None, [sections.get("Notes"), *shared_notes]))
         apply_overrides(sections, config.get("class", {}).get(role, {}), fragments)
-        doc = (expand_docs(ast.get_docstring(owners[owner.name]) or "", fragments)
+        doc = (sources[owners[owner.name]]
                if role == "Pldt" else render_doc(sections))
         class_docs[role] = render_class(lines, owner, doc)
     result.append(class_docs["Pldt"])
@@ -383,7 +385,7 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
         if node.name == "pldt":
             sections = {"Summary": ""}
         else:
-            sections = eager_sections(node, concrete_methods[node.name], fragments)
+            sections = eager_sections(node, sources[concrete_methods[node.name]], fragments)
         overload = ARITHMETIC_NARROW.get(node.name, ())
         if overload and (operand := annotation(node.args.args[1].annotation)) != "Any":
             key = "duration" if operand == DELTA_OVERLOAD[0] else "dates"
@@ -403,46 +405,47 @@ def render_stub(modules: dict[Path, ast.Module] | None = None) -> str:
     for role, owner in (("series", series), ("expr", expr)):
         result.append(class_docs[role])
         overrides = config.get(role, {}).copy()
-        compute = set(config["expr_compute_methods"]) if role == "expr" else set()
         constructor, = (node for node in methods(owner) if node.name == "__init__")
         for node in members:
             if role == "expr" and node.name in SERIES_ONLY:
                 continue
             if node.name == "__init__":
-                docs = sections_for(runtime_methods(owners[owner.name], owners)["__init__"], fragments)
+                docs = split_doc(sources[runtime_methods(owners[owner.name], owners)["__init__"]])
                 result.append(render_member(lines, constructor, docs))
                 continue
             args, returns = namespace_signature(node, "series")
             sections = member_docs.get(node)
             if sections is None:
-                sections = eager_sections(node, series_methods[node.name], fragments)
+                sections = eager_sections(node, sources[series_methods[node.name]], fragments)
                 examples_for(sections, "series")
                 apply_overrides(sections, config.get("series_base", {}).get(node.name, {}), fragments)
             docs = namespace_doc(args, "series", sections, fragments)
-            apply_runtime_sections(docs, series_methods[node.name],
-                                   config["runtime"]["series"].get(node.name, []), "series", fragments)
+            apply_owner_sections(docs, node.name, sources[series_methods[node.name]],
+                                 config["owner"]["series"].get(node.name, []), "series")
             apply_overrides(docs, config.get("series", {}).get(node.name, {}), fragments)
             if role == "expr":
                 args, returns = namespace_signature(node, role)
                 # An Expr-specific example supersedes the eager link entirely.
-                expr_keys = config["runtime"]["expr"].get(node.name, [])
+                expr_keys = config["owner"]["expr"].get(node.name, [])
                 if "Examples" in expr_keys or "Examples" in overrides.get(node.name, {}):
                     docs.pop("Examples", None)
                 docs = namespace_doc(args, role, docs, fragments,
                                      config.get("expr_guide_pages", DEFAULT_EXPR_GUIDE_PAGES))
-                if node.name in compute:
-                    docs.update(Raises=fragments["expr-compute-errors"], Notes=fragments["expr-planning"])
-                    compute.remove(node.name)
-                apply_runtime_sections(docs, expr_methods[node.name], expr_keys, "expr", fragments)
+                # Eager exceptions do not describe validation of expression literals.
+                # Require one explicit Expr contract, including the evaluation stage.
+                docs.pop("Raises", None)
+                if "Raises" in expr_keys and "Raises" in overrides.get(node.name, {}):
+                    raise ValueError(f"{node.name}: conflicting Expr Raises declarations")
+                apply_owner_sections(docs, node.name, sources[expr_methods[node.name]], expr_keys, "expr")
                 apply_overrides(docs, overrides.pop(node.name, {}), fragments)
+                if "polars.exceptions.ComputeError" not in docs.get("Raises", "").splitlines():
+                    raise ValueError(f"{node.name}: missing Expr evaluation errors")
             else:
                 overrides.pop(node.name, None)
             signature = f"    def {node.name}({ast.unparse(args)}) -> {returns}:"
             result.append(render_member(lines, node, docs, signature))
         if overrides:
             raise ValueError(f"unused {role} documentation overrides: {sorted(overrides)}")
-        if compute:
-            raise ValueError(f"unknown Expr evaluation methods: {sorted(compute)}")
     return GENERATED + "\n\n".join(result) + "\n"
 
 
@@ -461,14 +464,26 @@ def accepts_expr(node: ast.expr | None) -> bool:
 
 
 def type_aliases(tree: ast.Module) -> dict[str, ast.expr | None]:
-    return {node.target.id: node.value for node in ast.walk(tree)
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-            and annotation(node.annotation) == "TypeAlias"}
+    aliases: dict[str, ast.expr | None] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.TypeAlias):
+            aliases[node.name.id] = node.value
+        elif (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+              and annotation(node.annotation) == "TypeAlias"):
+            aliases[node.target.id] = node.value
+    return aliases
 
 
 def check_aliases(stub: ast.Module, runtime: ast.Module) -> None:
     aliases = type_aliases(stub)
     runtime_aliases = type_aliases(runtime)
+    # Missing pandas scalars belong to collection roles only. Keep the
+    # range endpoint independent even when both declarations change together.
+    for name in ("_RangeEndpoint", "_DateTickScalar", "_Missing"):
+        if name not in aliases:
+            raise ValueError(f"pldt.pyi: missing {name} alias")
+    if "_Missing" in annotation(aliases["_RangeEndpoint"]) or "_Missing" not in annotation(aliases["_DateTickScalar"]):
+        raise ValueError("pldt.pyi: pandas missing markers require a separate date tick role")
     expr_names = set(EXPR_ALIASES.values())
     for eager, expr in EXPR_ALIASES.items():
         expected = f"{eager} | pl.Expr"

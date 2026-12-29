@@ -8,6 +8,8 @@ import pytest
 from rstimes import Pldt, _native
 from rstimes._pldt.tz import prepare_timezone
 
+pytestmark = pytest.mark.polars
+
 
 def us(text):
     return int(np.datetime64(text, "us").astype(np.int64))
@@ -35,10 +37,12 @@ def test_attach_convert_and_two_remove_meanings():
     assert result.tz_convert(None).dtype == pl.Datetime("us")
     assert ticks(result.tz_localize(None)) == ticks(source)
     assert result.tz_localize(None).dtype == pl.Datetime("us")
-    with pytest.raises(TypeError, match="naive"):
+    with pytest.raises(ValueError, match="naive") as naive_error:
         source.tz_convert("UTC")
-    with pytest.raises(TypeError, match="already|convert"):
+    assert type(naive_error.value) is ValueError
+    with pytest.raises(ValueError, match="already|convert") as aware_error:
         result.tz_localize("UTC")
+    assert type(aware_error.value) is ValueError
 
 
 @pytest.mark.parametrize("parameter,value,category", [
@@ -168,7 +172,7 @@ def test_boolean_expr_and_logical_scalar_policy_roles():
     expr = pl.col("time").pldt.tz_localize("America/New_York", ambiguous=pl.col("choice").any())
     assert ticks(frame.select(expr)["time"]) == [us("2024-11-03T05:30")] * 2
     expr = pl.col("time").pldt.tz_localize("America/New_York", ambiguous=pl.col("choice").head(1))
-    with pytest.raises(pl.exceptions.PolarsError):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(expr)
 
 
@@ -298,8 +302,9 @@ def test_convert_reuses_frozen_strict_policy_and_preserves_subclass(monkeypatch)
 def test_convert_rejects_naive_sources_before_metadata_change(dtype):
     source = pl.Series("time", [None], dtype=dtype)
     for zone in ("UTC", None):
-        with pytest.raises(TypeError, match="naive"):
+        with pytest.raises(ValueError, match="Series.pldt.tz_convert.*naive") as caught:
             source.pldt.tz_convert(zone)
+        assert type(caught.value) is ValueError
 
 
 def test_convert_preserves_subclass_constructor_error():
@@ -334,3 +339,13 @@ def test_convert_keeps_real_source_offset_and_rejects_custom_target():
     assert ticks(source.tz_convert("America/New_York")) == [0]
     with pytest.raises(ValueError, match="custom target"):
         source.tz_convert(zone)
+
+
+@pytest.mark.parametrize("factory,value", [(Pldt.fromordinal, 738886), (Pldt.fromseconds, 1704067200)])
+def test_regional_scalar_broadcast_keeps_unit_and_instants(factory, value):
+    for zone, offset in (("America/New_York", -5), ("Asia/Shanghai", 8), ("Europe/Paris", 1)):
+        result = factory(value, size=100_000, unit="us", tz=zone)
+        assert result.dtype == pl.Datetime("us", zone)
+        assert len(result) == 100_000 and result.null_count() == 0
+        physical = result.to_physical()
+        assert physical.min() == physical.max() == (1704067200 - offset * 3600) * 1_000_000

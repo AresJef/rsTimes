@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Delta, Pydt, parse_to_epoch
 
+pytestmark = [pytest.mark.pandas, pytest.mark.dateutil]
+
 
 class Child(Pydt):
     pass
@@ -215,3 +217,48 @@ def test_repeated_day_and_clock_periods_keep_distinct_boundary_meanings():
     assert value.to_start_of("h") is value
 
 
+def test_pytz_zone_uses_stored_text_and_reads_property_once(monkeypatch):
+    pytz = pytest.importorskip("pytz")
+    from rstimes._core import localization
+
+    reads = []
+    lengths = []
+    loads = []
+
+    class Name(str):
+        def __len__(self):
+            lengths.append(1)
+            raise AssertionError("virtual length")
+
+    class ApplicationZone(pytz.tzinfo.StaticTzInfo):
+        _utcoffset = timedelta(hours=8)
+        _tzname = "CST"
+
+        @property
+        def zone(self):
+            reads.append(1)
+            if isinstance(name, LookupError):
+                raise name
+            return name
+
+    name = Name("Asia/Shanghai")
+    result = Pydt(2024, 1, 1, tzinfo=ApplicationZone())
+    assert type(result.tzinfo) is ZoneInfo and result.tzinfo.key == "Asia/Shanghai"
+    assert reads == [1] and lengths == []
+
+    class Lookup(ZoneInfo):
+        def __new__(cls, key):
+            loads.append(key)
+            raise AssertionError("unexpected lookup")
+
+    monkeypatch.setattr(localization, "ZoneInfo", Lookup)
+    name = Name("x" * 10000)
+    with pytest.raises(ValueError) as invalid:
+        Pydt(2024, 1, 1, tzinfo=ApplicationZone())
+    assert len(str(invalid.value)) < 1000
+    assert reads == [1, 1] and lengths == [] and loads == []
+
+    name = LookupError("zone property")
+    with pytest.raises(LookupError) as caught:
+        Pydt(2024, 1, 1, tzinfo=ApplicationZone())
+    assert caught.value is name and reads == [1, 1, 1]

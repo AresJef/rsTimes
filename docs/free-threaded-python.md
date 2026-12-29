@@ -1,64 +1,70 @@
 # Free-threaded Python
 
-rsTimes 1.2.0 ships wheels for 64-bit CPython
-3.13–3.15 and free-threaded CPython 3.14t / 3.15t. `Delta`, Parser / `Configs`,
-`Pydt`, `Pddt`, and `Pldt` keep the same date semantics and public interfaces.
-See the [1.2.0 release notes](releases/v1.2.0.md) and the online
-[Free-threaded Python guide](https://aresjef.github.io/rsTimes/1.2.0/compatibility/free-threaded.html)
-([compatibility matrix](https://aresjef.github.io/rsTimes/1.2.0/compatibility/index.html))
-for the platform matrix. Use the matching interpreter ABI and compatible
-versions of the optional runtimes.
+rsTimes 2.0.0 targets wheels for 64-bit CPython 3.13–3.15 and free-threaded
+CPython 3.14t / 3.15t. `Delta`, Parser / `Configs`, `Pydt`, `Pddt`, and `Pldt`
+keep the same date semantics and public interfaces. See the
+[2.0.0 release notes](releases/v2.0.0.md) and the online
+[Free-threaded Python guide](https://aresjef.github.io/rsTimes/2.0.0/compatibility/free-threaded.html)
+([compatibility matrix](https://aresjef.github.io/rsTimes/2.0.0/compatibility/index.html))
+for the target platform matrix and release verification boundary. Use the
+matching interpreter ABI and compatible versions of optional runtimes. Follow
+the [testing guide](testing.md) for installed-wheel lanes and GIL evidence.
 
 ## Interpreter and dependencies
 
-Use an rsTimes wheel for the actual interpreter ABI and platform. A `cp314t`
-or `cp315t` ABI is distinct from the corresponding ordinary ABI. Installing an
-ordinary wheel or changing its filename does not provide free-threaded support.
-Only 64-bit interpreters are in this project's supported matrix.
+Use an rsTimes wheel built for your actual interpreter ABI and platform. A
+`cp314t` or `cp315t` ABI is distinct from the corresponding ordinary ABI.
+Installing an ordinary wheel or renaming its filename does not provide
+free-threaded support. Only 64-bit interpreters are in this project's supported
+matrix.
 
-The core installs NumPy 2.5.3 or newer and `packaging>=22.0`. Windows also
-requires the declared tzdata dependency. The container libraries are optional:
+Core installation requires `numpy>=2.5.3`, `packaging>=22.0`, and (on Windows)
+`tzdata>=2026.5`. Container libraries remain optional:
 
 - `Delta`, Parser / `Configs`, and `Pydt` do not require pandas or Polars.
-- `Pddt` requires pandas. Its free-threaded qualification uses pandas 3.0.6;
-  the install floor is pandas 3.0.6 on Python 3.15 or Windows ARM64 and
-  2.3.3 elsewhere. The pandas 2 tests use an ordinary interpreter.
+- `Pddt` requires pandas. The declared install floor is `pandas>=3.0.6` on
+  Python 3.15+ or Windows ARM64, and `pandas>=2.3.3` elsewhere; free-threaded
+  qualification uses pandas 3.0.6, while pandas 2.3.3 compatibility tests run
+  on ordinary interpreters.
 - `Pldt` requires a compatible upstream Polars runtime for that free-threaded
-  interpreter. The qualification version is Polars 2.1.0, official source
-  commit `7f902bd3ffd27ff82d14278a09a295ff2f7aed92`. The ordinary Polars 2.0.0
-  minimum remains unchanged.
-- dateutil integration remains optional. Install python-dateutil to import
-  parserinfo or relativedelta values through their documented adapters.
+  interpreter (`polars>=2.0.0` is the declared ordinary minimum; historical
+  1.2.0 CI qualification pinned unmodified Polars 2.1.0 source commit
+  `7f902bd3ffd27ff82d14278a09a295ff2f7aed92`, and each 2.0.0 release seal
+  records its own verified runtime provenance).
+- `python-dateutil>=2.9` remains optional for `parserinfo` and `relativedelta`
+  adapters.
 
-All native dependencies loaded by the application must support execution with
-the GIL disabled. The Intel macOS free-threaded profile requires macOS 14.0 or
-later. With NumPy 2.5.3, the macOS ARM64 CPython 3.14 and 3.15 profiles also
-require macOS 14.0 or later, for ordinary and free-threaded interpreters alike.
-These requirements come from the complete dependency set; an rsTimes wheel
-with an older deployment tag does not lower the dependency requirements.
-Wheel tags do not prove execution on every older operating-system release.
+All native dependencies loaded by your process must support execution with the
+GIL disabled. Upstream dependency floors also apply: the Intel macOS
+free-threaded profile requires macOS 14.0 or later, and with NumPy 2.5.3 the
+macOS ARM64 CPython 3.14 and 3.15 profiles also require macOS 14.0 or later
+(ordinary and free-threaded alike). An rsTimes wheel with an older deployment
+tag does not lower third-party runtime requirements.
 
 ## Polars ownership and availability
 
 Polars and its runtime are maintained by the Polars project. rsTimes maintains
-its own Series / Expr namespaces, SDK bridge, and native expression plugins.
-It does not patch a Polars fork or provide an rsTimes-specific Polars runtime.
+its own `Series.pldt` / `Expr.pldt` namespaces, SDK bridge, and native
+expression plugins. It does not patch a Polars fork or distribute a custom
+Polars runtime.
 
-Internal development and CI may compile the fixed, unmodified official source
-when a suitable upstream free-threaded wheel is unavailable. Those internal
-test builds are not a user installation channel or a promise that an official
-wheel is already published for every interpreter and platform. Obtain a
-compatible Polars build from upstream; rsTimes does not download, install, or
-switch runtimes in the user's environment.
+Internal development and CI may compile an unmodified official upstream Polars
+source commit when a matching upstream free-threaded wheel is unavailable.
+Those internal test builds are not a user installation channel or a promise
+that an official upstream wheel is published for every interpreter and
+platform. Obtain a compatible Polars build from upstream; rsTimes never
+downloads, installs, or switches runtimes in your environment.
 
-With compatible upstream dependencies and the matching rsTimes t wheel,
-the normal APIs work without a separate user-facing rsTimes mode. Support for
-an arbitrary future Polars version is not implied by this qualification.
+With compatible upstream dependencies and the matching rsTimes t-ABI wheel,
+ordinary APIs work without a separate rsTimes mode.
 
-## Check actual execution
+## Verify GIL stays disabled at startup, import, and calculation
 
-In a fresh free-threaded interpreter, check the state before and after imports
-and representative work:
+Being able to install or import a wheel does **not** by itself prove
+free-threaded execution—importing any incompatible extension can silently
+re-enable the GIL. In a fresh 3.14t or 3.15t interpreter, check
+`sys._is_gil_enabled()` at three points (startup, after import, and after real
+calculation):
 
 ```python
 import sys
@@ -81,22 +87,22 @@ print(renewal.date())
 print(before_import, after_import, after_calculation)
 ```
 
-The example prints the renewal date and the GIL state at each check:
+Expected output:
 
 ```text
 2024-02-29
 False False False
 ```
 
-If using pandas or Polars, repeat the final state check after importing them
-and executing `Pddt` or `Pldt` work. Importing an incompatible extension can
-enable the GIL. A successful import by itself is insufficient evidence.
-Qualification does not force `PYTHON_GIL=0` or `-X gil=0` to hide this behavior.
+If you use pandas or Polars, repeat the final `sys._is_gil_enabled()` check
+after importing them and running actual `Pddt` or `Pldt` / `Expr.pldt` work.
+Never pass `PYTHON_GIL=0` or `-X gil=0` to hide a dependency that re-enables
+the GIL.
 
 ## Share configuration for reading
 
-Finish edits before submitting work to threads. Shared readonly parsing,
-including first cache preparation, is supported:
+Finish editing a `Configs` instance before submitting work to threads. Shared
+read-only parsing—including initial cache preparation—is thread-safe:
 
 ```python
 from concurrent.futures import ThreadPoolExecutor
@@ -109,29 +115,30 @@ texts = ["7 harvest 2024", "8 harvest 2024"]
 with ThreadPoolExecutor(max_workers=2) as pool:
     values = list(pool.map(lambda text: parse_str(text, cfg=cfg), texts))
 
-assert [(value.month, value.day) for value in values] == [(10, 7), (10, 8)]
+print([(value.month, value.day) for value in values])
+# [(10, 7), (10, 8)]
 ```
 
-Different `Configs` instances can be edited concurrently. Overlapping
-configuration edits or concurrent edit/read operations on the same instance can
-raise a clear `RuntimeError`; synchronize such operations in application code.
-Same-thread callbacks retain their documented reentry behavior. Internal
-readonly cache publication is not a configuration edit and must not reject
-ordinary shared reads.
+Different `Configs` instances can be edited concurrently. Overlapping edits or
+concurrent edit/read operations on the **same** `Configs` instance raise
+`RuntimeError`; synchronize shared mutations in application code or give each
+worker its own `Configs`. Polars `Expr.pldt` freezes `Configs` at expression
+creation so execution threads never touch Python objects.
 
 ## Data, callbacks, and performance
 
-Keep shared input data stable during a call. Owners and snapshots protect the
-library's references; they do not make arbitrary external array writes,
-resizes, shared iterator consumption, or application state transactional.
-Application-defined constructors, descriptors, timezone callbacks, and state
-protocols remain the application's synchronization responsibility.
+Keep shared input buffers stable during a call. Owners and snapshots protect
+rsTimes' references, but they do not make concurrent external array writes,
+resizes, shared iterator consumption, or custom application state
+transactional. Application-defined constructors, descriptors, timezone
+callbacks, and state protocols remain your synchronization responsibility.
 
-The library does not add a user thread pool. Polars retains its own execution
-pool; application threads and Polars threads can therefore overlap. Report
-their settings when comparing throughput.
+rsTimes does not spawn its own user thread pool. Polars keeps its own execution
+pool, so application threads and Polars worker threads can overlap; report both
+configurations when comparing throughput.
 
-Free-threaded support is not a claim that every call is faster or that four
-threads produce four times the throughput. Ordinary-build regression guards,
-t single-thread cost, and t multithread throughput are separate measurements.
-The final project report retains their actual quality, results, and limits.
+Free-threaded support does not imply that every call is faster or scales
+linearly with thread count. When performance evidence is attached to a release,
+ordinary-build regression checks, t single-thread cost, and t multithread
+throughput are measured separately on the exact released artifacts; historical
+1.2.0 records apply only to 1.2.0 and are not carried forward to 2.0.0.

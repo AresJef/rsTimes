@@ -7,6 +7,8 @@ import polars as pl
 import pytest
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 def ticks(value):
     return value.to_physical().to_list()
@@ -46,12 +48,13 @@ def test_quantities_missing_precision_capacity_and_scalar_read_once():
         Pldt.fromseconds(float("inf"),size=1)
     calls=[]
     class Number:
-        def __float__(self):
+        def __index__(self):
             calls.append(1)
-            return 1.5
-    assert ticks(Pldt.fromseconds(Number(),size=3,unit="ms"))==[1500]*3
+            return 2
+    assert ticks(Pldt.fromseconds(Number(),size=3,unit="ms"))==[2000]*3
     assert calls==[1]
-    assert ticks(Pldt.fromseconds(Decimal("1.5"),size=1,unit="ms"))==[1500]
+    with pytest.raises(TypeError, match="Pldt.fromseconds"):
+        Pldt.fromseconds(Decimal("1.5"), size=1, unit="ms")
 
 
 def test_optional_pandas_missing_values_keep_independent_validity():

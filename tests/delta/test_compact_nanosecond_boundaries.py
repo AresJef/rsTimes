@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Delta
 
+pytestmark = pytest.mark.core
+
 
 RELATIVE = ("years", "months", "days", "hours", "minutes", "seconds", "microseconds", "nanoseconds")
 ABSOLUTE = ("year", "month", "day", "weekday", "hour", "minute", "second", "microsecond", "nanosecond")

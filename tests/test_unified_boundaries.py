@@ -6,6 +6,9 @@ import re
 import pytest
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
+
 @pytest.mark.parametrize('method',['round','ceil','floor'])
 def test_rounding_uses_freq_keyword_only(method):
     value=Pydt(2024,5,7,12,34,56,123456)

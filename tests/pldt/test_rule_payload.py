@@ -11,6 +11,8 @@ from rstimes import Configs, Pldt  # Loading the public class registers .pldt.
 import rstimes._native as native
 from pathlib import Path
 
+pytestmark = pytest.mark.polars
+
 
 def test_unmodified_library_tables_use_versioned_values_not_expanded_copies():
     prepared = native._pldt_prepare_text(cfg=Configs()).plugin_kwargs()

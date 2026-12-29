@@ -8,6 +8,8 @@ import pytest
 
 from rstimes import Delta, Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("unit,scale", [("s",1_000_000_000),("ms",1_000_000),("us",1000),("ns",1)])
 def test_delta_complete_precision_and_fixed_unit_in_three_directions(unit,scale):
@@ -69,4 +71,3 @@ def test_delta_ns_kernel_retains_wide_calendar_until_the_fixed_unit_exit(year):
     result=source+Delta(months=1,nanoseconds=1000)
     assert result[0].year==year and result[0].month==2 and result[0].day==29
     assert result[0].microsecond==1 and result.unit=="us"
-

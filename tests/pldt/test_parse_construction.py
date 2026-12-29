@@ -7,6 +7,9 @@ import polars as pl
 import pytest
 
 from rstimes import Configs, Pldt
+from rstimes.errors import ParseError
+
+pytestmark = pytest.mark.polars
 
 
 def tick(text, unit="us"):
@@ -100,13 +103,19 @@ def test_localize_before_narrowing_avoids_false_intermediate_overflow(raw, offse
     (pl.Series("time", [1, None], dtype=pl.Datetime("us", "UTC")), pl.Datetime("us", "UTC"), [1, None]),
     (pl.Series("time", [0, None], dtype=pl.Date), pl.Datetime("ms"), [0, None]),
     (pl.Series("time", [1, None], dtype=pl.Int64), pl.Datetime("ns"), [1, None]),
-    (pl.Series("time", [1.0, float("nan")]), pl.Datetime("ns"), [1, None]),
+    (pl.Series("time", [1.0, float("nan")]), pl.Datetime("ns"), None),
     (pl.Series("time", [None], dtype=pl.Null), pl.Datetime("ms"), [None]),
 ])
 def test_native_expr_schema_selects_unit_without_text_sampling(source, expected_dtype, expected):
     query = pl.DataFrame(source).lazy().select(pl.col("time").pldt.parse())
     assert query.collect_schema()["time"] == expected_dtype
-    assert ticks(query.collect()["time"]) == expected
+    if expected is None:
+        for run in (lambda: pl.DataFrame(source).select(pl.col("time").pldt.parse()),
+                    query.collect, lambda: query.collect(engine="streaming")):
+            with pytest.raises(pl.exceptions.ComputeError, match="Expr.pldt.parse: batch item 0.*integer tick"):
+                run()
+    else:
+        assert ticks(query.collect()["time"]) == expected
 
 
 def test_native_expr_numeric_and_naive_date_target_roles():
@@ -231,7 +240,7 @@ def test_naive_text_finish_preserves_ticks_and_schema(method, values, input_dtyp
         assert result.is_null().to_list() == [value is None for value in expected]
     inferred = frame.lazy().select(getattr(pl.col("event").pldt, method)())
     if input_dtype == pl.String:
-        with pytest.raises(pl.exceptions.PolarsError, match="unit"):
+        with pytest.raises(pl.exceptions.ComputeError, match="unit"):
             inferred.collect_schema()
     else:
         assert inferred.collect_schema()["event"] == pl.Datetime("ms")
@@ -384,11 +393,11 @@ def test_factory_subclass_uses_one_normal_business_constructor():
 
 @pytest.mark.parametrize("operation,entry", [
     (lambda: Pldt.parse(["invalid"]), "Pldt.parse"),
-    (lambda: pl.Series("time", ["invalid"]).pldt.parse(), "Pldt.parse"),
+    (lambda: pl.Series("time", ["invalid"]).pldt.parse(), "Series.pldt.parse"),
     (lambda: Pldt.strptime(["invalid"], "%Y-%m-%d"), "Pldt.strptime"),
 ])
 def test_own_parse_failures_include_exact_public_entry_and_known_input(operation, entry):
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(ParseError) as caught:
         operation()
     message = str(caught.value)
     assert entry in message and "invalid" in message

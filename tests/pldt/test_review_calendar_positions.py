@@ -4,6 +4,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("dtype, values, exception", (
     (pl.Float64, [None, 1.5, 2.5], TypeError),

@@ -22,12 +22,18 @@ import venv
 import xml.etree.ElementTree as ET
 import zipfile
 
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+
 ROOT = Path(__file__).resolve().parents[1]
-ARROW_TEST_TARGETS = (
-    "tests/pldt/test_arrow_outputs.py",
-    "tests/pldt/test_arrow_timestamp_inputs.py",
-    "tests/pldt/test_input_units.py::test_owned_integer_ticks_keep_the_validity_used_during_conversion",
-)
+sys.path.insert(0, str(ROOT / "tools"))
+try:
+    import _test_receipt as receipts
+    from run_release_tests import required
+finally:
+    sys.path.pop(0)
+
+ARROW_TEST_TARGETS = receipts.ARROW_TEST_TARGETS
 _ARROW_IMPORT_GUARD = """
 from pathlib import Path
 import sys
@@ -43,6 +49,17 @@ if loaded:
 
 def _should_run_arrow_lane(mode: str, platform_id: str, python_minor: str, free_threaded: bool) -> bool:
     return mode == "full" and not free_threaded and platform_id == "linux-x86_64" and python_minor == "3.13"
+
+
+def _run_public_docs_lane(mode: str, platform_id: str, python_minor: str, free_threaded: bool,
+                          output: Path, environment, run) -> Path | None:
+    """Check examples in the typing environment and reuse it for the remaining checks."""
+    if mode != "full" or platform_id != "macos-arm64" or python_minor != "3.13" or free_threaded:
+        return None
+    typing = environment("typing", ROOT / "requirements-typing.txt")
+    run("public-docs", [typing, "-I", "-B", ROOT / "tools/check_public_docs.py",
+                        "--strict-standalone-examples", "--evidence-dir", output / "public-docs"])
+    return typing
 
 
 def _expected_arrow_version(path: Path) -> str:
@@ -78,7 +95,7 @@ def _verify_arrow_junit(path: Path) -> dict[str, object]:
 
 def main():
     """Run explicit installed-package lanes and retain every command and timing."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path("dist"))
@@ -88,6 +105,7 @@ def main():
     parser.add_argument("--internal-polars", type=Path,
                         help="Internal official-runtime build directory, required only for t validation")
     parser.add_argument("--mode", choices=("pilot", "full", "sdist", "public"), default="full")
+    parser.add_argument("--proof-output", type=Path)
     parser.add_argument("--evidence", type=Path, default=Path("evidence"))
     args = parser.parse_args()
     if not (struct.calcsize("P") == 8 and sys.implementation.name == "cpython"):
@@ -132,7 +150,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if (output / "verification.json").exists():
         parser.error("Choose a new --evidence directory; previous attempts must be retained")
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     package_version = project["version"]
     wheels = list(args.directory.resolve().glob("*.whl"))
     if len(wheels) != 1:
@@ -161,13 +179,13 @@ def main():
     }
 
     def save():
-        (output / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        (output / "verification.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
     def run(name, command):
         log = output / (name + ".log")
         before = time.monotonic()
         print("VERIFY", args.platform_id, args.python_minor, name, flush=True)
-        with log.open("w") as stream:
+        with log.open("w", encoding="utf-8") as stream:
             result = subprocess.run([str(value) for value in command], cwd=ROOT,
                                     stdout=stream, stderr=subprocess.STDOUT, check=False)
         receipt["commands"].append({
@@ -177,11 +195,11 @@ def main():
         })
         save()
         if result.returncode:
-            print(log.read_text(errors="replace")[-16000:], flush=True)
+            print(log.read_text(errors="replace", encoding="utf-8")[-16000:], flush=True)
             raise subprocess.CalledProcessError(result.returncode, command)
 
     def environment(label, requirements, *, with_polars=False):
-        folder = ROOT / ".local/wheel-verification" / args.mode / label
+        folder = ROOT / ".local/wheel-verification" / args.mode / args.python_minor / label
         # Only these tool-owned scratch environments are replaced on a new attempt.
         venv.EnvBuilder(with_pip=True, clear=True).create(folder)
         py = folder / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -203,20 +221,30 @@ def main():
     def smoke(py, label, *flags):
         run(label + "-smoke", [py, "-I", "-B", ROOT / "tools/wheel_smoke.py",
                               "--expect-version", package_version, *flags])
-        installed = json.loads((output / (label + "-smoke.log")).read_text())
+        installed = json.loads((output / (label + "-smoke.log")).read_text(encoding="utf-8"))
         if installed["native_sha256"] != native_sha256:
             raise AssertionError((label, installed))
 
-    def regress(py, label, core=False, public=False):
-        if public:
-            run(label + "-tests", [py, "-I", "-B", "-m", "pytest", "-q",
-                "tests/test_optional_dateutil.py", "tests/test_release_pandas_tail.py",
-                "tests/test_astra_relative_live_rules.py", "tests/pddt/test_installation.py",
-                "tests/parser/test_from_parserinfo.py",
-                "--junitxml", output / (label + "-tests.xml")])
-        else:
-            run(label + "-tests", [py, "-I", "-B", ROOT / "tools/run_release_tests.py",
-                *(["--core"] if core else []), "--junitxml", output / (label + "-tests.xml")])
+    def regress(py, label):
+        lane = label if label in ("core", "core-polars", "arrow") else "product"
+        if label == "pd3" and args.mode == "public":
+            lane = "public"
+        report = output / (label + "-tests.xml")
+        receipts.prepare(report)
+        run(label + "-tests", [py, "-I", "-B", ROOT / "tools/run_release_tests.py",
+                              "--lane", lane, "--junitxml", report])
+        verified = receipts.read(report, lane)
+        if verified["free_threaded"] != free_threaded:
+            raise AssertionError("Test receipt ABI differs from wheel")
+        dependencies = json.loads((output / (label + "-dependencies.log")).read_bytes())
+        pandas = dependencies.get("pandas", "")
+        if verified.get("pandas", "") != pandas:
+            raise AssertionError("Test receipt pandas version differs from installed view")
+        modules, groups = required(lane, free_threaded, pandas)
+        if modules.difference(verified["modules"]) or groups != set(verified["required"]):
+            raise AssertionError("Incomplete test receipt for " + label)
+        receipt.setdefault("tests", {})[label] = verified
+        save()
 
     try:
         save()
@@ -224,20 +252,20 @@ def main():
             core = environment("core", ROOT / "requirements-core-test.txt")
             inspect(core, "core", absent=("python-dateutil", "pandas", "polars", "pyarrow"))
             smoke(core, "core", "--without-dateutil")
-            regress(core, "core", core=True)
+            regress(core, "core")
             run("core-polars-install", [core, "-m", "pip", "install", "--index-url",
                 "https://pypi.org/simple", "--no-cache-dir", "--only-binary=:all:",
                 "polars==2.1.0" if free_threaded else "polars==2.0.0",
                 *([runtime_wheel] if runtime_wheel is not None else [])])
             inspect(core, "core-polars", absent=("python-dateutil", "pandas", "pyarrow"))
             smoke(core, "core-polars", "--without-dateutil", "--with-polars")
-            regress(core, "core-polars", core=True)
+            regress(core, "core-polars")
 
         full = environment("pd3", ROOT / ("requirements-free-threaded-test.txt" if free_threaded
                                           else "requirements-test.txt"), with_polars=True)
         inspect(full, "pd3", absent=("pyarrow",))
         smoke(full, "pd3", "--with-dateutil", "--with-pandas", "--with-polars")
-        regress(full, "pd3", public=args.mode == "public")
+        regress(full, "pd3")
         if args.mode == "full":
             if not free_threaded and args.python_minor != "3.15" and args.platform_id != "windows-arm64":
                 compatible = environment("pd2", ROOT / "requirements-pandas2-test.txt", with_polars=True)
@@ -253,53 +281,77 @@ def main():
                 requirements = ROOT / "requirements-arrow-test.txt"
                 arrow = environment("arrow", requirements, with_polars=True)
                 inspect(arrow, "arrow")
-                dependencies = json.loads((output / "arrow-dependencies.log").read_text())
+                dependencies = json.loads((output / "arrow-dependencies.log").read_text(encoding="utf-8"))
                 if dependencies.get("pyarrow") != _expected_arrow_version(requirements):
                     raise AssertionError(dependencies)
                 run("arrow-import-guard", [arrow, "-I", "-B", "-c", _ARROW_IMPORT_GUARD])
                 smoke(arrow, "arrow", "--with-dateutil", "--with-pandas", "--with-polars")
                 report = output / "arrow-tests.xml"
-                run("arrow-tests", [arrow, "-I", "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                                    *ARROW_TEST_TARGETS, "--junitxml", report])
+                regress(arrow, "arrow")
                 receipt["arrow"] = _verify_arrow_junit(report)
                 save()
-            if not free_threaded and args.platform_id == "macos-arm64" and args.python_minor == "3.13":
-                typing = environment("typing", ROOT / "requirements-typing.txt")
-                run("public-docs", [typing, "-I", "-B", ROOT / "tools/check_public_docs.py",
-                                    "--evidence-dir", output / "public-docs"])
-                # Only read the frozen upstream symbols. Its pandas<3 binary is
-                # never installed in the pandas3 product or typing environments.
-                oracle = ROOT / ".local/typing-oracle"
-                oracle.mkdir(parents=True, exist_ok=True)
-                run("typing-oracle-download", [typing, "-m", "pip", "download", "--index-url",
-                    "https://pypi.org/simple", "--only-binary=:all:", "--no-deps",
-                    "--dest", oracle, "cytimes==3.1.0"])
-                original, = oracle.glob("*.whl")
-                with zipfile.ZipFile(original) as archive:
-                    for name in archive.namelist():
-                        path = Path(name)
-                        if path.parent.as_posix() == "cytimes" and (path.suffix == ".pyi"
-                                or path.name in ("__init__.py", "errors.py")):
-                            target = oracle / path
-                            target.parent.mkdir(parents=True, exist_ok=True)
-                            target.write_bytes(archive.read(name))
-                for language in languages:
-                    run("public-typing-" + language, [typing, "-I", "-B", ROOT / "tools/check_typing.py",
-                        "--full", "--python-version", language, "--oracle-package", oracle / "cytimes",
-                        "--evidence-dir", output / ("typing-" + language)])
-                run("demo-manifest", [full, ROOT / "tools/distribution_manifest.py",
-                    "--directory", args.directory.resolve(), "--wheels", "1",
-                    "--sdists", str(len(list(args.directory.glob("*.tar.gz")))),
-                    "--output", output / "demo-distributions.json"])
-                # Explicit CI-only runtime selection; never modify caller processes.
-                (ROOT / "demo/runtime.json").write_text(json.dumps({
+
+        typing = _run_public_docs_lane(args.mode, args.platform_id, args.python_minor, free_threaded,
+                                       output, environment, run)
+        if typing is not None:
+            # Only read the frozen upstream symbols. Its pandas<3 binary is
+            # never installed in the pandas3 product or typing environments.
+            oracle = ROOT / ".local/typing-oracle"
+            oracle.mkdir(parents=True, exist_ok=True)
+            run("typing-oracle-download", [typing, "-m", "pip", "download", "--index-url",
+                "https://pypi.org/simple", "--only-binary=:all:", "--no-deps",
+                "--dest", oracle, "cytimes==3.1.0"])
+            original, = oracle.glob("*.whl")
+            with zipfile.ZipFile(original) as archive:
+                for name in archive.namelist():
+                    path = Path(name)
+                    if path.parent.as_posix() == "cytimes" and (path.suffix == ".pyi"
+                            or path.name in ("__init__.py", "errors.py")):
+                        target = oracle / path
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(archive.read(name))
+            for language in languages:
+                run("public-typing-" + language, [typing, "-I", "-B", ROOT / "tools/check_typing.py",
+                    "--full", "--python-version", language, "--oracle-package", oracle / "cytimes",
+                    "--evidence-dir", output / ("typing-" + language)])
+            run("demo-manifest", [full, ROOT / "tools/distribution_manifest.py",
+                "--directory", args.directory.resolve(), "--wheels", "1",
+                "--sdists", str(len(list(args.directory.glob("*.tar.gz")))),
+                "--output", output / "demo-distributions.json"])
+            # Explicit CI-only runtime selection; never modify caller processes.
+            runtime = ROOT / "demo/runtime.json"
+            original_bytes = runtime.read_bytes() if runtime.exists() else None
+            try:
+                runtime.write_text(json.dumps({
                     "environment": str(full.parent.parent.relative_to(ROOT)),
                     "version": package_version,
                     "release_manifest": str((output / "demo-distributions.json").relative_to(ROOT)),
                     "selection": "ci_installed_wheel",
-                }))
+                }), encoding="utf-8")
                 run("pddt-demo", [full, "-I", "-B", ROOT / "demo/pddt.py"])
+            finally:
+                if original_bytes is None:
+                    runtime.unlink(missing_ok=True)
+                else:
+                    runtime.write_bytes(original_bytes)
+        tests = receipt["tests"]
+        gil = tests["pd3"]["gil"]
+        expected_gil = not free_threaded
+        if any(lane["gil"] != gil or len(lane["gil"]) != 3
+               or any(value is not expected_gil for value in lane["gil"])
+               for lane in tests.values()):
+            raise AssertionError("Inconsistent test lane GIL observations")
         receipt["status"] = "PASS"
+        if args.proof_output is not None:
+            label = args.python_minor + ("t" if free_threaded else "")
+            proof = {key: receipt[key] for key in (
+                "platform_id", "mode", "status", "wheel", "wheel_sha256", "native_sha256", "version")}
+            proof.update(schema="rstimes-wheel-proof-v1", python_minor=args.python_minor,
+                         abi_tag="cp" + label.replace(".", ""), label=label,
+                         free_threaded=free_threaded, gil=gil, lanes=sorted(tests))
+            args.proof_output.parent.mkdir(parents=True, exist_ok=True)
+            with args.proof_output.open("x", encoding="utf-8") as stream:
+                stream.write(json.dumps(proof, indent=2) + "\n")
     except BaseException:
         receipt["status"] = "FAIL"
         raise

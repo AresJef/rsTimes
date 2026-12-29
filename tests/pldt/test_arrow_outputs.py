@@ -3,6 +3,9 @@ import numpy as np
 import polars as pl
 import pytest
 
+pytestmark = [pytest.mark.polars, pytest.mark.arrow]
+
+
 pa = pytest.importorskip('pyarrow', reason='explicit Arrow/pandas export requires optional PyArrow')
 pd = pytest.importorskip('pandas')
 from rstimes import Pldt

@@ -8,6 +8,8 @@ import polars as pl
 import pytest
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 def tick(text, unit="ns"):
     return int(np.datetime64(text, unit).astype(np.int64))
@@ -118,7 +120,7 @@ def test_boundaries_require_prepared_datetime_not_implicit_date_or_text_parse():
     for x in (pl.Series("time", [date(2024, 1, 2)]), pl.Series("time", ["2024-01-02"])):
         with pytest.raises(TypeError, match="Datetime"):
             x.pldt.normalize()
-        with pytest.raises(pl.exceptions.PolarsError, match="Datetime"):
+        with pytest.raises(pl.exceptions.ComputeError, match="Datetime"):
             pl.DataFrame({"time": x}).lazy().select(pl.col("time").pldt.to_start_of("M")).collect_schema()
     # Grid operations can promote native Date without parsing text.
     x = pl.Series("time", [date(2024, 1, 2), None])
@@ -319,7 +321,7 @@ def test_fixed_grid_projection_overflow_in_eager_and_expression(method, hours, d
     freq = f"{((1 << 127) - 1) // 1000}us"
     source = Pldt([None, date, date], tz=timezone(timedelta(hours=hours)), unit="us", name="time")
     before = ticks(source)
-    with pytest.raises(OverflowError, match=rf"Pldt\.pldt\.{method}.*data\[1\].*overflow"):
+    with pytest.raises(OverflowError, match=rf"Series\.pldt\.{method}.*data\[1\].*overflow"):
         getattr(source.pldt, method)(freq)
     frame = pl.DataFrame({"time": source})
     expr = getattr(pl.col("time").pldt, method)(freq)
@@ -327,12 +329,12 @@ def test_fixed_grid_projection_overflow_in_eager_and_expression(method, hours, d
     assert lazy.collect_schema() == frame.schema
     # In-memory evaluation keeps the leading null in the failing batch.
     for compute in (lambda: frame.select(expr), lambda: lazy.collect(engine="in-memory")):
-        with pytest.raises(pl.exceptions.ComputeError, match=rf"Pldt\.pldt\.{method}.*batch item 1.*overflow"):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{method}.*batch item 1.*overflow"):
             compute()
     # Streaming reports offsets relative to the batch, not the input frame.
     singleton = frame.slice(1, 1).lazy().select(expr)
     for engine in ("auto", "streaming"):
-        with pytest.raises(pl.exceptions.ComputeError, match=rf"Pldt\.pldt\.{method}.*batch item 0.*overflow"):
+        with pytest.raises(pl.exceptions.ComputeError, match=rf"Expr\.pldt\.{method}.*batch item 0.*overflow"):
             singleton.collect(engine=engine)
     assert ticks(source) == before
     expected = [None] + [-hours * 3_600_000_000] * 2
@@ -550,5 +552,5 @@ def test_calendar_boundaries_still_reject_date_storage(period):
         with pytest.raises(TypeError, match="Datetime"):
             getattr(source.pldt, method)(period)
         expr = getattr(pl.col("time").pldt, method)(period)
-        with pytest.raises(pl.exceptions.PolarsError, match="Datetime"):
+        with pytest.raises(pl.exceptions.ComputeError, match="Datetime"):
             source.to_frame().lazy().select(expr).collect_schema()

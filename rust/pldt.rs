@@ -4,6 +4,7 @@
 //! explicit calling boundary. Query/date/format kernels live in small modules.
 mod arithmetic;
 mod calendar;
+mod carrier;
 mod combine;
 mod dates;
 mod difference;

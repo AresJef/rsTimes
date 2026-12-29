@@ -1,6 +1,9 @@
 """Default state validates and applies one stored batch (N04, decision D02)."""
 import pytest
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
+
 pytest.importorskip("pandas")
 pytest.importorskip("polars")
 from rstimes import Pddt, Pldt, Pydt

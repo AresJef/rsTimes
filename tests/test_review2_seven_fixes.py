@@ -1,13 +1,15 @@
 """Independent expectations for the seven approved review2 repairs."""
 from datetime import datetime, timedelta
 import copy
-import subprocess
-import sys
 import zoneinfo
 import numpy as np
 import pandas as pd
 import pytest
 from rstimes import Configs, Delta, Pydt, parse, parse_str, parse_to_epoch
+from rstimes_test_support.subproc import run_isolated_python
+
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize('entry,call', [
  ('parse',lambda:parse(pd.NaT)),('Pydt.parse',lambda:Pydt.parse(pd.NaT)),
@@ -76,7 +78,7 @@ def test_g01_round_once(nanos):
 
 def test_g01_cold_child_first():
  code='from datetime import datetime,timedelta\nimport pandas as pd\nfrom rstimes import Delta\nclass Span(pd.Timedelta):pass\nclass Start(datetime):\n def __sub__(self,other):return Span(nanoseconds=1500)\nassert Delta(hours=1).to_timedelta(Start(2024,1,1))==timedelta(microseconds=2)'
- result=subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,timeout=20)
+ result=run_isolated_python('-c', code, timeout=20)
  assert result.returncode==0,result.stdout+result.stderr
 
 def test_g02_snapshot_and_cycles():
@@ -189,11 +191,11 @@ def test_g06_timestamp_beyond_i64_microseconds():
 
 def test_g07_numeric_callback_runs_once():
  calls=[]
- class Number(int):
-  def __float__(self):
+ class Number:
+  def __index__(self):
    calls.append(1)
    raise OverflowError('user numeric conversion failed')
- with pytest.raises(OverflowError,match='user numeric conversion failed'):parse(Number(1))
+ with pytest.raises(OverflowError,match='user numeric conversion failed'):parse(Number())
  assert len(calls)==1
 
 
@@ -252,7 +254,7 @@ assert parse(NaTType(1,1,1))==datetime(1,1,1)
 assert parse(NaTType(1970,1,1))==datetime(1970,1,1)
 assert parse_to_epoch(NaTType(1,1,1),unit='s')==-62135596800
 """
- result=subprocess.run([sys.executable,'-c',code],capture_output=True,text=True,timeout=20)
+ result=run_isolated_python('-c', code, timeout=20)
  assert result.returncode==0,result.stdout+result.stderr
 
 

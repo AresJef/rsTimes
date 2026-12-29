@@ -112,52 +112,7 @@ fn validate_version(options: &Options) -> Result<(), Failure> {
 use super::input::visit_ticks as visit;
 use crate::calendar_query::LocalDay;
 
-// Only callers that prove a valid input always yields a valid result may
-// select Dense. Keep a nullable builder for missing inputs.
-enum NumericOutput<T: PolarsNumericType> {
-    Dense(PlSmallStr, Vec<T::Native>),
-    Nullable(PrimitiveChunkedBuilder<T>),
-}
-
-impl<T: PolarsNumericType> NumericOutput<T> {
-    fn new(name: PlSmallStr, len: usize, dense: bool) -> Self {
-        if dense {
-            Self::Dense(name, Vec::with_capacity(len))
-        } else {
-            Self::Nullable(PrimitiveChunkedBuilder::new(name, len))
-        }
-    }
-
-    #[inline]
-    fn append_value(&mut self, value: T::Native) {
-        match self {
-            Self::Dense(_, values) => values.push(value),
-            Self::Nullable(builder) => builder.append_value(value),
-        }
-    }
-
-    fn append_null(&mut self) {
-        match self {
-            Self::Nullable(builder) => builder.append_null(),
-            Self::Dense(name, values) => {
-                // Fail safe if a future operation introduces missing results.
-                let mut builder = PrimitiveChunkedBuilder::new(name.clone(), values.capacity());
-                for &value in values.iter() {
-                    builder.append_value(value);
-                }
-                builder.append_null();
-                *self = Self::Nullable(builder);
-            }
-        }
-    }
-
-    fn finish(self) -> ChunkedArray<T> {
-        match self {
-            Self::Dense(name, values) => ChunkedArray::from_vec(name, values),
-            Self::Nullable(builder) => builder.finish(),
-        }
-    }
-}
+use super::finish::NumericOutput;
 
 fn calendar_source(source: &Series, zone: Option<&Zone>) -> (i128, Option<LocalDay>) {
     // visit_ticks projects Date into milliseconds.
@@ -337,11 +292,12 @@ fn single<const Q: u8>(
         integers.finish().into_series()
     })
 }
+#[derive(Default)]
 struct TableRow {
     day: [i64; 3],
     day_of_year: i16,
     weekday: i8,
-    clock: i64,
+    seconds: i64,
     daylight: i8,
 }
 
@@ -354,15 +310,29 @@ fn visit_table<const ISO: bool>(
     // Consecutive instants often share a local day. Clock and DST still
     // depend on each instant, including within a repeated local hour.
     let (quantum, local) = calendar_source(source, zone);
+    let fixed_seconds = zone.and_then(Zone::fixed_seconds).unwrap_or(0);
+    let ticks_per_second = (1_000_000_000 / quantum) as i64;
     let mut cached_day = None;
+    let seconds_day = LocalDay::new(crate::epoch::Unit::Second, 0);
     visit(source, |row, value| {
         let Some(tick) = value else {
             append(None);
             return Ok(());
         };
         let result = (|| {
-            let (ordinal, clock, daylight) = if ISO && let Some(local) = local {
-                (local.ordinal(tick), 0, -1)
+            let (ordinal, seconds, daylight) = if let Some(local) = local {
+                // All fixed offsets are integral seconds. Flooring first keeps the
+                // whole physical domain representable, even at i64::MIN/MAX.
+                if ISO {
+                    (local.ordinal(tick), 0, -1)
+                } else {
+                    let seconds = tick.div_euclid(ticks_per_second) + i64::from(fixed_seconds);
+                    (
+                        seconds_day.ordinal(seconds),
+                        seconds.rem_euclid(86_400),
+                        if utc || fixed_seconds != 0 { 0 } else { -1 },
+                    )
+                }
             } else {
                 let instant = i128::from(tick) * quantum;
                 let (wall, daylight) = match zone {
@@ -374,27 +344,20 @@ fn visit_table<const ISO: bool>(
                     .map_err(|_| Failure::new(Kind::Capacity, "calendar day overflow"))?;
                 (
                     ordinal,
-                    if ISO { 0 } else { wall.rem_euclid(DAY) as i64 },
+                    wall.rem_euclid(DAY) as i64 / 1_000_000_000,
                     daylight,
                 )
             };
             let (day, day_of_year, weekday) = match cached_day {
                 Some((previous, facts)) if previous == ordinal => facts,
                 _ => {
-                    let date = rstimes_core::calendar::from_ordinal(ordinal)
-                        .map_err(|e| Failure::new(Kind::Capacity, e))?;
-                    let facts = if ISO {
-                        (crate::calendar_query::iso_at(date[0], ordinal)?, 0, 0)
+                    let date = crate::calendar_query::CalendarDay::resolve(ordinal, &mut None)?;
+                    let fields = if ISO {
+                        crate::calendar_query::iso_at(date.fields[0], ordinal)?
                     } else {
-                        let first = rstimes_core::calendar::checked_ordinal(date[0], 1, 1)
-                            .map_err(|e| Failure::new(Kind::Capacity, e))?;
-                        // Ordinal and first are in the same Gregorian year.
-                        (
-                            date,
-                            (ordinal - first + 1) as i16,
-                            (ordinal - 1).rem_euclid(7) as i8,
-                        )
+                        date.fields
                     };
+                    let facts = (fields, date.yearday as i16, date.weekday as i8);
                     cached_day = Some((ordinal, facts));
                     facts
                 }
@@ -403,7 +366,7 @@ fn visit_table<const ISO: bool>(
                 day,
                 day_of_year,
                 weekday,
-                clock,
+                seconds,
                 daylight: daylight as i8,
             }));
             Ok(())
@@ -451,51 +414,53 @@ fn table(source: &Series, options: &Options) -> Result<Series, Failure> {
             ],
         )
     } else {
-        let mut year = PrimitiveChunkedBuilder::<Int64Type>::new(TIME_NAMES[0].into(), len);
-        let mut narrow = [1, 2, 3, 4, 5, 6]
-            .map(|i| PrimitiveChunkedBuilder::<Int8Type>::new(TIME_NAMES[i].into(), len));
-        let mut yday = PrimitiveChunkedBuilder::<Int16Type>::new(TIME_NAMES[7].into(), len);
-        let mut dst = PrimitiveChunkedBuilder::<Int8Type>::new(TIME_NAMES[8].into(), len);
+        // Every numeric field has exactly the source validity. Append dense
+        // values once and share one bitmap across all nine fields and the struct.
+        let mut validity = (source.null_count() != 0).then(|| BitmapBuilder::with_capacity(len));
+        let mut year = Vec::with_capacity(len);
+        let mut narrow = [(); 6].map(|_| Vec::with_capacity(len));
+        let mut yday = Vec::with_capacity(len);
+        let mut dst = Vec::with_capacity(len);
         visit_table::<false>(source, zone.as_ref(), utc, |row| {
-            if let Some(row) = row {
-                let seconds = row.clock / 1_000_000_000;
-                year.append_value(row.day[0]);
-                let values = [
-                    row.day[1] as i8,
-                    row.day[2] as i8,
-                    (seconds / 3_600) as i8,
-                    (seconds / 60 % 60) as i8,
-                    (seconds % 60) as i8,
-                    row.weekday,
-                ];
-                for (builder, value) in narrow.iter_mut().zip(values) {
-                    builder.append_value(value);
-                }
-                yday.append_value(row.day_of_year);
-                dst.append_value(row.daylight);
-            } else {
-                year.append_null();
-                for builder in &mut narrow {
-                    builder.append_null();
-                }
-                yday.append_null();
-                dst.append_null();
+            if let Some(bits) = &mut validity {
+                bits.push(row.is_some());
             }
+            let row = row.unwrap_or_default();
+            year.push(row.day[0]);
+            let values = [
+                row.day[1] as i8,
+                row.day[2] as i8,
+                (row.seconds / 3_600) as i8,
+                (row.seconds / 60 % 60) as i8,
+                (row.seconds % 60) as i8,
+                row.weekday,
+            ];
+            for (column, value) in narrow.iter_mut().zip(values) {
+                column.push(value);
+            }
+            yday.push(row.day_of_year);
+            dst.push(row.daylight);
         })?;
-        let [month, mday, hour, minute, second, weekday] =
-            narrow.map(|builder| builder.finish().into_series());
+        let validity = validity.map(BitmapBuilder::freeze);
+        let [month, mday, hour, minute, second, weekday] = narrow;
+        let small = |index: usize, values| {
+            Int8Chunked::from_vec_validity(TIME_NAMES[index].into(), values, validity.clone())
+                .into_series()
+        };
         finish_table(
             source,
             [
-                year.finish().into_series(),
-                month,
-                mday,
-                hour,
-                minute,
-                second,
-                weekday,
-                yday.finish().into_series(),
-                dst.finish().into_series(),
+                Int64Chunked::from_vec_validity(TIME_NAMES[0].into(), year, validity.clone())
+                    .into_series(),
+                small(1, month),
+                small(2, mday),
+                small(3, hour),
+                small(4, minute),
+                small(5, second),
+                small(6, weekday),
+                Int16Chunked::from_vec_validity(TIME_NAMES[7].into(), yday, validity.clone())
+                    .into_series(),
+                small(8, dst),
             ],
         )
     }
@@ -597,9 +562,18 @@ fn evaluate<T: std::borrow::Borrow<Column<Option<i64>>>>(
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==1+usize::from(targeted(options.code)),InvalidOperation:"invalid query input count");
+    crate::wire::plan_ensure!(
+        &options.entry,
+        fields.len() == 1 + usize::from(targeted(options.code)),
+        "invalid query input count"
+    );
     if targeted(options.code) {
-        polars_ensure!(fields[1].dtype().is_integer()||(target_names(options.code)!=0&&fields[1].dtype()==&DataType::String),InvalidOperation:"query targets require integers or supported names without missing values");
+        crate::wire::plan_ensure!(
+            &options.entry,
+            fields[1].dtype().is_integer()
+                || (target_names(options.code) != 0 && fields[1].dtype() == &DataType::String),
+            "query targets require integers or supported names without missing values"
+        );
     }
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }

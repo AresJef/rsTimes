@@ -105,14 +105,35 @@ fn _pddt_wall<'py>(
     zone: &Bound<'py, PyAny>,
     entry: &str,
 ) -> PyResult<Bound<'py, PyBytes>> {
-    let data = data.as_slice()?;
-    let unit = crate::epoch::parse_unit(unit)?;
+    wall(
+        py,
+        data.as_slice()?,
+        crate::epoch::parse_unit(unit)?,
+        zone,
+        entry,
+    )
+}
+
+fn wall<'py>(
+    py: Python<'py>,
+    data: &[u8],
+    unit: Unit,
+    zone: &Bound<'py, PyAny>,
+    entry: &str,
+) -> PyResult<Bound<'py, PyBytes>> {
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::value_error("invalid date buffer"));
     }
     let object = crate::epoch::Zone::Object(zone.clone().unbind());
+    if crate::date_input::standard_fixed(zone)
+        && let Some(offset) = super::common::fixed_offset(py, &object)?
+    {
+        return PyBytes::new_with(py, data.len(), |out| {
+            shift(py, data, out, unit, i128::from(offset) * 1000, entry)
+        });
+    }
     let mut prepared = None;
-    let mut values = Vec::with_capacity(data.len() / 8);
+    let mut values = super::common::vector(data.len() / 8)?;
     for (index, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
         let tick = i64::from_ne_bytes(*bytes);
         if tick == i64::MIN {
@@ -136,7 +157,100 @@ fn _pddt_wall<'py>(
     super::common::pack(py, &values, unit, true, entry)
 }
 
+/// Apply one fixed shift, preserving real dates at the reserved NaT boundary.
+fn shift(
+    py: Python<'_>,
+    input: &[u8],
+    output: &mut [u8],
+    unit: Unit,
+    offset_ns: i128,
+    entry: &str,
+) -> PyResult<()> {
+    let fill = || {
+        for (row, (source, slot)) in input
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(output.as_chunks_mut::<8>().0)
+            .enumerate()
+        {
+            let tick = i64::from_ne_bytes(*source);
+            *slot = if tick == i64::MIN {
+                *source
+            } else {
+                let ns = i128::from(tick) * unit.nanos() + offset_ns;
+                super::common::pack_tick(ns, unit, true)
+                    .map_err(|error| (row, error))?
+                    .to_ne_bytes()
+            };
+        }
+        Ok(())
+    };
+    super::buffer::run_native(py, input.len(), fill)
+        .map_err(|(row, error)| super::common::pack_error(py, error, entry, row))
+}
+
+/// A base zone localizes naive ticks. An output zone requests wall coordinates.
+/// Aware conversions retaining UTC ticks never need to enter this kernel.
+#[pyfunction]
+#[pyo3(signature=(data, unit, policy, base, wall_zone, entry))]
+fn _pddt_timezone<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyAny>,
+    unit: &str,
+    policy: PyRef<'_, Policies>,
+    base: Option<&Bound<'py, PyAny>>,
+    wall_zone: Option<&Bound<'py, PyAny>>,
+    entry: &str,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let snapshot = super::buffer::snapshot_ticks(data)?;
+    let input = snapshot.as_slice()?;
+    let resolution = crate::epoch::parse_unit(unit)?;
+    if !input.len().is_multiple_of(8) {
+        return Err(crate::error_context::value_error("invalid date buffer"));
+    }
+    policy.check_len(input.len() / 8)?;
+    let Some(base) = base else {
+        let zone =
+            wall_zone.ok_or_else(|| crate::error_context::value_error("missing timezone"))?;
+        return wall(py, input, resolution, zone, entry);
+    };
+    let base_object = crate::epoch::Zone::Object(base.clone().unbind());
+    let utc = if let Some(offset) = super::common::fixed_offset(py, &base_object)? {
+        PyBytes::new_with(py, input.len(), |out| {
+            shift(
+                py,
+                input,
+                out,
+                resolution,
+                -i128::from(offset) * 1000,
+                entry,
+            )
+        })?
+    } else {
+        super::prepare::_pddt_dates(
+            py,
+            snapshot,
+            policy,
+            unit,
+            1,
+            Some(unit),
+            None,
+            Some(base),
+            entry,
+            None,
+        )?
+        .0
+    };
+    // The complete UTC column must pack losslessly before any target callback.
+    match wall_zone {
+        None => Ok(utc),
+        Some(zone) => wall(py, utc.as_bytes(), resolution, zone, entry),
+    }
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pddt_timezone, module)?)?;
     module.add_function(wrap_pyfunction!(_pddt_wall, module)?)?;
     module.add_class::<Policies>()?;
     module.add_function(wrap_pyfunction!(_pddt_policies, module)?)?;

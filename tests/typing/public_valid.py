@@ -1,5 +1,5 @@
 import copy
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing_extensions import assert_type
 import numpy as np
 import pandas as pd
@@ -43,6 +43,14 @@ class DateIndex(Pddt):
 
 assert_type(DateIndex(["2024-01-01"]).pddt.replace(day=2), DateIndex)
 
+x = DateIndex(["2024-05-07"])
+assert_type(x - date(2024, 5, 1), pd.TimedeltaIndex)
+assert_type(x - np.datetime64("2024-05-01"), pd.TimedeltaIndex)
+assert_type(x - pd.DatetimeIndex([]), pd.TimedeltaIndex)
+assert_type(x + Delta(), DateIndex)
+assert_type(timedelta(days=1) + x, DateIndex)
+assert_type(x - Delta(), DateIndex)
+
 # PR-008: real business reconstruction is not restricted to a Delta return.
 assert_type(copy.copy(delta), Delta)
 assert_type(copy.deepcopy(delta), Delta)
@@ -56,3 +64,12 @@ class BusinessCopy(Delta):
 
 assert_type(BusinessCopy().__copy__(), str)
 assert_type(BusinessCopy().__deepcopy__({}), str)
+
+
+def parser_result_types(factory: type[Pydt] | None) -> None:
+    assert_type(parse("2024-01-01", dtclass=Pydt), Pydt)
+    assert_type(parse_str("2024-01-01", dtclass=Pydt), Pydt)
+    assert_type(parse("2024-01-01", None, None, None, True, True, False, None, Pydt), Pydt)
+    assert_type(parse_str("2024-01-01", None, None, None, True, True, False, None, Pydt), Pydt)
+    assert_type(parse("2024-01-01", dtclass=factory), datetime | Pydt)
+    assert_type(parse_str("2024-01-01", dtclass=factory), datetime | Pydt)

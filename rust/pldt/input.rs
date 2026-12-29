@@ -12,9 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString, PyTuple};
 use pyo3_polars::PySeries;
 use rstimes_polars::input::*;
-pub(super) use rstimes_polars::input::{
-    epoch_unit, factory_unit, numpy_epoch_error, resolution, visit_nanos,
-};
+pub(super) use rstimes_polars::input::{epoch_unit, factory_unit, resolution, visit_nanos};
 
 pub(super) fn selected(unit: Option<&str>) -> PyResult<Option<Unit>> {
     unit.map(|value| {
@@ -116,6 +114,8 @@ fn _pldt_native<'py>(
             ));
         }
         let mut rows = Rows::new(chosen);
+        rows.reserve(source.len())
+            .map_err(|error| error.python(py, "Pldt"))?;
         for value in source.i64().map_err(native_error)?.iter() {
             if let Some(value) = value.filter(|value| *value != i64::MIN) {
                 let parsed = super::decode_numpy_ticks(value, code, multiplier)?;
@@ -218,7 +218,7 @@ pub(super) fn builtin_len(data: &Bound<'_, PyAny>) -> Option<usize> {
 // Only inspect exact builtin sequences. The result is a hint: a concurrent
 // writer can change the next item before the live iterator reaches it.
 fn plain_strings(data: &Bound<'_, PyAny>) -> PyResult<bool> {
-    for item in data.try_iter()? {
+    for item in data.try_iter().map_err(crate::error_context::external)? {
         let item = item?;
         if !item.is_none() && !item.is_exact_instance_of::<PyString>() {
             return Ok(false);
@@ -233,14 +233,14 @@ fn plain_strings(data: &Bound<'_, PyAny>) -> PyResult<bool> {
     clippy::too_many_arguments,
     reason = "One host input preparation boundary"
 )]
-#[pyo3(signature=(data,target,unit=None,base_unit=None,name="",default=None,yearfirst=None,dayfirst=None,isoformat=Truth(true),strict=Truth(false),cfg=None,tz=None,policy=None))]
+#[pyo3(signature=(data,target,unit=None,base_unit=None,name=None,default=None,yearfirst=None,dayfirst=None,isoformat=Truth(true),strict=Truth(false),cfg=None,tz=None,policy=None,float_column=false), text_signature="(data,target,unit=None,base_unit=None,name='',default=None,yearfirst=None,dayfirst=None,isoformat=...,strict=...,cfg=None,tz=None,policy=None,float_column=False)")]
 fn _pldt_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
     target: &Bound<'py, PyAny>,
     unit: Option<&str>,
     base_unit: Option<&str>,
-    name: &str,
+    name: Option<&Bound<'py, PyAny>>,
     default: Option<&Bound<'py, PyAny>>,
     yearfirst: Option<Truth>,
     dayfirst: Option<Truth>,
@@ -249,8 +249,10 @@ fn _pldt_objects<'py>(
     cfg: Option<&Bound<'py, PyAny>>,
     tz: Option<PyRef<'_, Context>>,
     policy: Option<PyRef<'_, PolicyContext>>,
+    float_column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = selected(unit)?;
+    crate::date_input::reject_binary_buffer(data)?;
     let cfg = cfg.filter(|value| !value.is_none());
     if let Some(value) = cfg {
         value
@@ -273,7 +275,6 @@ fn _pldt_objects<'py>(
         ignoretz: false,
         isoformat: isoformat.0,
         strict: strict.0,
-        iso_only: false,
         cfg,
         input_unit: requested.unwrap_or(Unit::Nanosecond),
     };
@@ -296,6 +297,9 @@ fn _pldt_objects<'py>(
     }
     let mut prepared = None;
     let mut read_item = |item: &Bound<'py, PyAny>| -> PyResult<_> {
+        if float_column {
+            return crate::date_input::floating_missing(item);
+        }
         let text = if plain && let Ok(text) = item.cast_exact::<PyString>() {
             text
         } else {
@@ -356,7 +360,13 @@ fn _pldt_objects<'py>(
         .map_err(crate::error_context::external)?
         .enumerate()
     {
-        let item = item.map_err(crate::error_context::external)?;
+        let item = item
+            .map_err(crate::error_context::external)
+            .map_err(|error| {
+                crate::error_context::item(py, error, "Pldt", "data", row, None, true)
+            })?;
+        rows.ensure_one()
+            .map_err(|error| error.python(py, "Pldt"))?;
         // None cannot change reader precision or invoke date/default protocols.
         // Keep iteration and final validation while avoiding general dispatch.
         if item.is_none() {
@@ -399,15 +409,18 @@ fn _pldt_objects<'py>(
         fallback = super::zones::Policies::strict();
         &fallback
     };
-    let result = rows
+    let mut result = rows
         .finish(
-            name.into(),
+            Default::default(),
             requested,
             tz.as_ref().map(|value| &value.value),
             policy,
             false,
         )
         .map_err(|error| error.python(py, "Pldt"))?;
+    if let Some(name) = name {
+        super::input::rename(&mut result, name)?;
+    }
     super::export(py, &result, target)
 }
 
@@ -416,9 +429,46 @@ fn _pldt_register_missing(py: Python<'_>, na: Py<PyAny>, nat: Py<PyAny>) {
     crate::date_input::register_missing(py, na, nat);
 }
 
+#[pyfunction]
+#[pyo3(signature=(source,unit,copy,tz,policy))]
+fn _pldt_input_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    unit: Option<&str>,
+    copy: Truth,
+    tz: Option<PyRef<'_, Context>>,
+    policy: PyRef<'_, PolicyContext>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let input = super::carrier::Snapshot::capture(source)?.read()?;
+    _pldt_native(
+        input,
+        super::export::series_type(py)?,
+        unit,
+        copy,
+        Truth(false),
+        None,
+        None,
+        tz,
+        Some(policy),
+    )
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_input_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_as_unit, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_native, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_register_missing, module)?)
+}
+
+pub(super) fn rename(result: &mut Series, name: &Bound<'_, PyAny>) -> PyResult<()> {
+    result.rename(column_name(name)?.into());
+    Ok(())
+}
+
+pub(super) fn column_name<'a>(name: &'a Bound<'_, PyAny>) -> PyResult<&'a str> {
+    let text = name
+        .cast::<PyString>()
+        .map_err(|_| crate::error_context::type_error("name must be a string"))?;
+    crate::error_context::argument_text(text, "name")
 }

@@ -8,6 +8,9 @@ import pytest
 from rstimes import Pldt, Pydt
 from rstimes._core.optional import optional_pandas
 
+pytestmark = pytest.mark.polars
+
+
 pd = optional_pandas()
 
 CASES = [('pydt', 'us'), ('pldt', 'ms'), ('pldt', 'us'), ('pldt', 'ns'),

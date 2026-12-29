@@ -7,6 +7,8 @@ import pytest
 from rstimes import Pydt
 from rstimes import Configs, parse_str
 
+pytestmark = pytest.mark.core
+
 
 def test_utc_factories_return_aware_utc():
     assert Pydt.utcnow().tzinfo is timezone.utc
@@ -37,6 +39,7 @@ def test_date_factories_read_stored_fields():
     assert (combined.year, combined.month, combined.day, combined.hour, combined.fold) == (2024, 5, 7, 12, 1)
 
 
+@pytest.mark.oracle
 @pytest.mark.parametrize("day", range(6, 13))
 def test_weekday_method_matches_datetime_and_official_value(day):
     from cytimes import Pydt as Official
@@ -224,6 +227,7 @@ def test_seconds_rejects_text(value):
         Pydt.fromseconds(value)
 
 
+@pytest.mark.dateutil
 def test_relativedelta_right_operand_retains_full_dateutil_fields():
     from dateutil.relativedelta import relativedelta, MO
 
@@ -240,6 +244,7 @@ def test_relativedelta_right_operand_retains_full_dateutil_fields():
     assert type(reverse) is Child
 
 
+@pytest.mark.dateutil
 def test_relativedelta_keeps_fold_for_local_calendar_arithmetic():
     from dateutil.relativedelta import relativedelta
     value = Pydt(2024, 3, 9, 2, 30, tzinfo="America/New_York", fold=1)
@@ -267,6 +272,7 @@ def test_fromdate_keeps_date_only_child_constructor_signature():
     assert value == datetime(2024, 5, 7)
 
 
+@pytest.mark.pandas
 def test_fromdatetime_converts_existing_pytz_by_its_zone_name():
     pytz = pytest.importorskip('pytz')
     zone = pytz.timezone('America/New_York')

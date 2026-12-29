@@ -6,6 +6,9 @@ import re
 
 import pytest
 
+pytestmark = pytest.mark.core
+
+
 ROOT = Path(__file__).resolve().parents[1]
 RUST = ROOT / "crates/rstimes-core/src/opcodes.rs"
 PYTHON = ROOT / "src/rstimes/_core/opcodes.py"
@@ -133,7 +136,7 @@ def _check_alignment(rust, python):
 
 
 def test_shared_opcodes():
-    _check_alignment(RUST.read_text(), PYTHON.read_text())
+    _check_alignment(RUST.read_text(encoding="utf-8"), PYTHON.read_text(encoding="utf-8"))
 
 
 def test_standalone_test_cannot_hide_a_production_item():
@@ -146,11 +149,11 @@ fn query_bytes() {
 /// Byte selector for query extensions.
 pub const QUERY_EXTRA: u8 = 204;
 """
-    production = _production_declarations(RUST.read_text())
+    production = _production_declarations(RUST.read_text(encoding="utf-8"))
     with pytest.raises(AssertionError, match="expected a trailing test module"):
         _rust_codes(production + extra)
     with pytest.raises(AssertionError, match="second test attribute"):
-        _rust_codes(RUST.read_text().replace("#[cfg(test)]", extra + "#[cfg(test)]", 1))
+        _rust_codes(RUST.read_text(encoding="utf-8").replace("#[cfg(test)]", extra + "#[cfg(test)]", 1))
 
 
 @pytest.mark.parametrize("suffix", [
@@ -162,11 +165,11 @@ pub const QUERY_EXTRA: u8 = 204;
 ])
 def test_reject_items_after_test_module(suffix):
     with pytest.raises(AssertionError):
-        _rust_codes(RUST.read_text() + "\n" + suffix)
+        _rust_codes(RUST.read_text(encoding="utf-8") + "\n" + suffix)
 
 
 def test_only_structural_braces_end_the_test_module():
-    production = _production_declarations(RUST.read_text())
+    production = _production_declarations(RUST.read_text(encoding="utf-8"))
     module = r'''
 #[cfg(test)]
 mod checks {
@@ -190,13 +193,13 @@ mod checks {
 ])
 def test_reject_unknown_or_duplicate_rust_declarations(extra):
     with pytest.raises(AssertionError):
-        _rust_codes(_production_declarations(RUST.read_text()) + extra)
+        _rust_codes(_production_declarations(RUST.read_text(encoding="utf-8")) + extra)
 
 
 @pytest.mark.parametrize("extra", ["UNKNOWN = 42", "BUCKET_MONTH: Final[int] = 2"])
 def test_reject_unknown_or_duplicate_python_declarations(extra):
     with pytest.raises(AssertionError):
-        _python_codes(PYTHON.read_text() + "\n" + extra)
+        _python_codes(PYTHON.read_text(encoding="utf-8") + "\n" + extra)
 
 
 def test_reject_empty_tables_and_missing_domain():
@@ -205,12 +208,12 @@ def test_reject_empty_tables_and_missing_domain():
     with pytest.raises(AssertionError):
         _python_codes('"""Empty table."""\nfrom typing import Final, Literal\n')
     with pytest.raises(AssertionError):
-        _rust_codes(RUST.read_text().partition("pub enum Bucket")[0])
+        _rust_codes(RUST.read_text(encoding="utf-8").partition("pub enum Bucket")[0])
 
 
 def test_reject_one_sided_and_coordinated_value_changes():
-    rust = RUST.read_text()
-    python = PYTHON.read_text()
+    rust = RUST.read_text(encoding="utf-8")
+    python = PYTHON.read_text(encoding="utf-8")
     changed_rust = rust.replace("IsoYear = 0,", "IsoYear = 99,")
     changed_python = python.replace(
         "QUERY_ISO_YEAR: Final[Literal[0]] = 0", "QUERY_ISO_YEAR: Final[Literal[99]] = 99"

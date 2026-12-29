@@ -1,12 +1,13 @@
 """Checks that use the stored type and content of Python values."""
 
+from collections import abc as _abc
 from types import FunctionType
 from typing import TypeGuard, TypeVar, cast
 
 import numpy as np
 
 from .._native import _bool_option, _integer_arg
-from ..errors import _own_error
+from ..errors import _external_error, _own_error
 from .optional import loaded_pandas, loaded_polars
 
 
@@ -40,12 +41,6 @@ def validate_unit(
     return cast(_UnitT, value)
 
 
-def is_integer(value: object) -> TypeGuard[int]:
-    """Accept actual integer subclasses while excluding bool."""
-    kind = type(value)
-    return kind is int or (kind is not bool and issubclass(kind, int))
-
-
 def is_known_collection(value: object) -> bool:
     """Recognize concrete collection families without probing iteration."""
     kind = type(value)
@@ -76,3 +71,52 @@ def public_method_names(module: str, prefix: str, *owners: type):
             if type(item) is FunctionType:
                 item.__module__ = module
                 item.__qualname__ = f"{prefix}.{name}"
+
+
+def _param_error(error: TypeError | ValueError, parameter: str, value: object):
+    """Record ownership at the shared Python parameter boundary."""
+    return _own_error(error, parameter, value)
+
+
+def validate_ambiguous_mask(ambiguous, *, allow_expr=False, reject_mapping_set=False):
+    """Check physical mask metadata without consuming any rows or importing adapters."""
+    kind = type(ambiguous)
+    if issubclass(kind, (str, bool, np.bool_)):
+        return
+    if issubclass(kind, (bytes, bytearray, memoryview)) or (
+        reject_mapping_set and issubclass(kind, (_abc.Mapping, set, frozenset))
+    ):
+        raise _param_error(TypeError("expected a boolean mask"), "ambiguous", ambiguous)
+
+    if issubclass(kind, np.ndarray):
+        array = np.ndarray.view(ambiguous, np.ndarray)
+        ndim, valid = array.ndim, array.dtype.kind == "b"
+    else:
+        pd = loaded_pandas()
+        if pd is not None and issubclass(kind, pd.DataFrame):
+            raise _param_error(TypeError("expected a one-dimensional mask"), "ambiguous", ambiguous)
+        if pd is not None and issubclass(kind, (pd.Series, pd.Index, pd.api.extensions.ExtensionArray)):
+            try:
+                dtype = ambiguous.dtype
+                ndim = ambiguous.ndim
+                valid = isinstance(dtype, pd.BooleanDtype) or dtype.kind == "b"
+            except Exception as error:
+                raise _external_error(error)
+        else:
+            pl = loaded_polars()
+            if pl is None:
+                return
+            if issubclass(kind, (pl.DataFrame, pl.LazyFrame)):
+                raise _param_error(TypeError("expected a one-dimensional mask"), "ambiguous", ambiguous)
+            if issubclass(kind, pl.Expr) and not allow_expr:
+                raise _param_error(TypeError("Expr requires an expression call"), "ambiguous", ambiguous)
+            if not issubclass(kind, pl.Series):
+                return
+            try:
+                ndim, valid = 1, ambiguous.dtype == pl.Boolean
+            except Exception as error:
+                raise _external_error(error)
+    if ndim != 1:
+        raise _param_error(ValueError("mask must be one-dimensional"), "ambiguous", ambiguous)
+    if not valid:
+        raise _param_error(TypeError("mask must have boolean dtype"), "ambiguous", ambiguous)

@@ -1,13 +1,13 @@
-"""Versioned Pldt date cores and Python's actual business-state protocols.
+"""Versioned Pldt date cores and Python's actual business-state protocols."""
+# Ordinary date kernels reuse only the Arrow name helpers. They do not
+# inspect business dictionaries, slots, reduction hooks or namespace caches.
 
-Ordinary date kernels reuse only the Arrow name helpers. They do not
-inspect business dictionaries, slots, reduction hooks or namespace caches.
-"""
+from __future__ import annotations
 
 from copy import copy, deepcopy
 from typing import TYPE_CHECKING
 
-from . import _bindings, pl
+from . import _BaseSeries, _bindings, pl
 from .._native import _pldt_core, _pldt_copy_core
 from .._core.protocol import definition, copy_reduction, reconstruct_copy, NATIVE_COPY
 from .._core.protocol import apply_state, reduce_ex
@@ -24,6 +24,17 @@ if TYPE_CHECKING:
 else:
     _DEFAULT_REDUCERS = None
 _NAMESPACE_DESCRIPTOR = pl.api.NameSpace
+
+
+def _series_getter(descriptor: property):
+    getter = descriptor.fget
+    if getter is None:
+        raise TypeError("Polars Series property requires a getter")
+    return getter
+
+
+_series_flags = _series_getter(_BaseSeries.flags)
+_series_name = _series_getter(_BaseSeries.name)
 
 
 def register(base):
@@ -74,7 +85,7 @@ def _class(cls):
 
 
 def _sorted(value):
-    flags = pl.Series.flags.fget(value)  # pyright: ignore[reportOptionalCall] -- TY001; see tests/typing/pyright_exceptions.json.
+    flags = _series_flags(value)
     return 1 if flags['SORTED_ASC'] else 2 if flags['SORTED_DESC'] else 0
 
 
@@ -161,7 +172,7 @@ def copy_value(value, deep, memo=None, *, name=None, honor_copy=False):
 
 
 def _named_result(source, result, name):
-    if result is source and pl.Series.name.fget(source) != name:  # pyright: ignore[reportOptionalCall] -- TY002; see tests/typing/pyright_exceptions.json.
+    if result is source and _series_name(source) != name:
         raise _own_error(ValueError('the copy hook returned the original object; it cannot be renamed without changing the source'), 'name', name)
     try:
         if isinstance(result, pl.Series):

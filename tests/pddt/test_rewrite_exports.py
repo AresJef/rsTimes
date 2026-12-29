@@ -7,6 +7,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('unit,scale',[('s',10**9),('ms',10**6),('us',1000),('ns',1)])
 def test_seconds_are_single_rounded_from_complete_integer_coordinates(unit,scale):
     r=random.Random(72)
@@ -116,7 +119,7 @@ def test_wide_date_queries_work_until_a_python_object_is_requested():
     assert x.time[0].hour==0
     assert x.ctime().tolist()==['Sat Jan  1 00:00:00 0000']
     for name in ['datetime','date']:
-        with pytest.raises(ValueError):
+        with pytest.raises(OverflowError):
             value=getattr(x,name)
             if callable(value):value()
 

@@ -10,6 +10,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 WALL = datetime(2024,1,1,12)
 EPOCH = datetime(1970,1,1,tzinfo=timezone.utc)
 

@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Configs, Pydt
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("word,month", [("May", 5), ("五月", 5), ("haziran", 6)])
 def test_default_calendar_view_preserves_literal_language_meanings(word, month):

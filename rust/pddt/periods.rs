@@ -218,6 +218,18 @@ fn apply<'py>(
             },
         );
     }
+    if matches!(
+        operation,
+        Operation::Boundary {
+            period: Period::Year | Period::Quarter | Period::Month,
+            query: false,
+            ..
+        }
+    ) && let Some(offset) = fixed_ns
+        && let Some(cache) = crate::period::FixedBoundaryCache::new(operation, offset, unit.nanos())
+    {
+        return cached_boundary(py, data, unit, cache, entry);
+    }
     let region = zone.filter(|_| fixed.is_none()).map(HostRegion::column);
     let reusable = region.as_ref().is_some_and(HostRegion::is_exact_zoneinfo);
     let mut driver = Driver::new(operation, unit.nanos(), fixed_ns, region, reusable)?;
@@ -278,9 +290,9 @@ fn apply<'py>(
     let mut values = Vec::new();
     let mut flags = Vec::new();
     if query {
-        flags.reserve(data.len() / 8);
+        flags = super::common::vector(data.len() / 8)?;
     } else {
-        values.reserve(data.len() / 8);
+        values = super::common::vector(data.len() / 8)?;
     }
     let mut changed = false;
     for (i, bytes) in data.as_chunks::<8>().0.iter().enumerate() {
@@ -462,6 +474,66 @@ fn fixed_grid<'py>(
             Ok(())
         };
         super::buffer::run_native(py, data.len(), fill).map_err(|(error, row)| failure(error, row))
+    })?;
+    Ok((output, changed))
+}
+
+fn cached_boundary<'py>(
+    py: Python<'py>,
+    data: &[u8],
+    unit: Unit,
+    mut cache: crate::period::FixedBoundaryCache<Option<i128>>,
+    entry: &str,
+) -> PyResult<Output<'py>> {
+    enum Failure {
+        Period(crate::period::Error),
+        Missing,
+        Pack(TickError),
+    }
+    let mut changed = false;
+    let output = PyBytes::new_with(py, data.len(), |out| {
+        super::buffer::run_native(py, data.len(), || {
+            // A later calendar error wins over an earlier packing failure.
+            let mut failure = None;
+            for (row, (raw, cell)) in data
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(out.as_chunks_mut::<8>().0)
+                .enumerate()
+            {
+                let tick = i64::from_ne_bytes(*raw);
+                if tick == i64::MIN {
+                    *cell = *raw;
+                    continue;
+                }
+                let instant = i128::from(tick) * unit.nanos();
+                let point = cache
+                    .resolve(instant, |point| point)
+                    .map_err(|error| (row, Failure::Period(error)))?;
+                let value = point.ok_or((row, Failure::Missing))?;
+                match pack_tick(value, unit, true) {
+                    Ok(result) => {
+                        cell.copy_from_slice(&result.to_ne_bytes());
+                        changed |= result != tick;
+                    }
+                    Err(error) => {
+                        failure.get_or_insert((row, Failure::Pack(error)));
+                    }
+                }
+            }
+            failure.map_or(Ok(()), Err)
+        })
+        .map_err(|(row, error)| {
+            let error = match error {
+                Failure::Pack(error) => return pack_error(py, error, entry, row),
+                Failure::Period(error) => period_error(error),
+                Failure::Missing => crate::error_context::value_error(
+                    "the requested period has no existing representable local time",
+                ),
+            };
+            crate::error_context::item(py, error, entry, "result", row, None, false)
+        })
     })?;
     Ok((output, changed))
 }

@@ -8,6 +8,9 @@ import pytest
 
 from rstimes import Configs, parse_str
 
+pytestmark = pytest.mark.core
+
+
 NAMES = ('jump', 'pertain', 'utc', 'tzoffset', 'month', 'weekday', 'hms', 'ampm')
 VALUES = (None, None, None, 3600, 2, 4, 1, 1)
 
@@ -83,6 +86,7 @@ def test_numeric_callback_precedes_empty_word_error_and_retains_original_excepti
         cfg.del_month('')
 
 
+@pytest.mark.polars
 def test_expr_captures_original_config_owner_before_edit_and_reset():
     pl = pytest.importorskip('polars')
     from rstimes import Pldt  # lazily registers the official Expr namespace
@@ -98,16 +102,14 @@ def test_expr_captures_original_config_owner_before_edit_and_reset():
     assert frame.select(updated).to_series().dt.month().to_list() == [3, None]
 
 
+@pytest.mark.heavy
+@pytest.mark.free_threaded
 @pytest.mark.parametrize('workers', [2, 4])
 def test_concurrent_owned_copies_detach_cache_and_rules(workers):
-    import importlib.util
     from pathlib import Path
-    path = Path(__file__).resolve()
-    spec = importlib.util.spec_from_file_location(
-        'configs_thread_deadline', path.parents[1] / '_thread_case_watchdog.py')
-    deadline = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(deadline)
-    result = deadline.run_case(path, '_concurrent_owned_copies', (workers,))
+    from rstimes_test_support.watchdog import run_case
+
+    result = run_case(Path(__file__), '_concurrent_owned_copies', (workers,))
     assert result['status'] == 'passed', result
 
 

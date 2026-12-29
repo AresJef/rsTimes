@@ -4,38 +4,6 @@
   "Any_substitution": false,
   "entries": [
     {
-      "file": "src/rstimes/_pldt/state.py",
-      "line_at_review": 77,
-      "symbol": "_sorted",
-      "statement": "flags = pl.Series.flags.fget(value)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The retained actual Polars name/flags/dtype properties have real getters; invoke those original descriptors without another lookup or wrapper.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_state_and_native_boundaries.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY001"
-    },
-    {
-      "file": "src/rstimes/_pldt/state.py",
-      "line_at_review": 136,
-      "symbol": "_named_result",
-      "statement": "if result is source and pl.Series.name.fget(source) != name:",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The retained actual Polars name/flags/dtype properties have real getters; invoke those original descriptors without another lookup or wrapper.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_state_and_native_boundaries.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY002"
-    },
-    {
       "file": "src/rstimes/_pddt/compat.py",
       "line_at_review": 104,
       "symbol": "_wrap",
@@ -54,7 +22,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 1658,
+      "line_at_review": 865,
       "symbol": "date_range",
       "statement": "external = pd.date_range(start=start_value, end=end_value,",
       "rules": [
@@ -71,7 +39,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2663,
+      "line_at_review": 1167,
       "symbol": "round",
       "statement": "def round(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
@@ -89,7 +57,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2689,
+      "line_at_review": 1174,
       "symbol": "ceil",
       "statement": "def ceil(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
@@ -107,7 +75,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2715,
+      "line_at_review": 1181,
       "symbol": "floor",
       "statement": "def floor(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
       "rules": [
@@ -125,7 +93,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 2742,
+      "line_at_review": 1189,
       "symbol": "snap",
       "statement": "def snap(self, unit: str='s') -> Self:",
       "rules": [
@@ -143,9 +111,9 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 3101,
+      "line_at_review": 1309,
       "symbol": "diff",
-      "statement": "def diff(self, dtobj: _DateValue | _DateCollection, unit: str, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
+      "statement": "def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -161,7 +129,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 3291,
+      "line_at_review": 1358,
       "symbol": "strftime",
       "statement": "def strftime(self, format: str) -> pd.Index:",
       "rules": [
@@ -179,7 +147,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 584,
+      "line_at_review": 370,
       "symbol": "tz_convert",
       "statement": "def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:",
       "rules": [
@@ -197,7 +165,7 @@
     },
     {
       "file": "src/rstimes/pddt.py",
-      "line_at_review": 623,
+      "line_at_review": 388,
       "symbol": "tz_localize",
       "statement": "def tz_localize(",
       "rules": [
@@ -212,40 +180,6 @@
       ],
       "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
       "id": "TY012"
-    },
-    {
-      "file": "src/rstimes/pddt.py",
-      "line_at_review": 2426,
-      "symbol": "__sub__",
-      "statement": "def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:",
-      "rules": [
-        "reportIncompatibleMethodOverride"
-      ],
-      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pddt/test_rewrite_timezones.py",
-        "tests/pddt/test_rewrite_diff.py",
-        "tests/pddt/test_rewrite_state.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY013"
-    },
-    {
-      "file": "src/rstimes/_pldt/tz.py",
-      "line_at_review": 213,
-      "symbol": "_timezone_key",
-      "statement": "dtype = pl.Series.dtype.fget(source)",
-      "rules": [
-        "reportOptionalCall"
-      ],
-      "reason": "The retained actual Polars name/flags/dtype properties have real getters; invoke those original descriptors without another lookup or wrapper.",
-      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
-      "runtime_tests": [
-        "tests/pldt/test_state_and_native_boundaries.py"
-      ],
-      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
-      "id": "TY025"
     },
     {
       "file": "src/rstimes/pldt.py",
@@ -438,8 +372,8 @@
       "id": "TY039"
     },
     {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 456,
+      "file": "src/rstimes/pydt.pyi",
+      "line_at_review": 648,
       "symbol": "combine",
       "statement": "def combine(cls, date: DatetimeLike | None=None, time: DatetimeLike | _dt.time | None=None, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
@@ -455,10 +389,10 @@
       "id": "TY040"
     },
     {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 686,
+      "file": "src/rstimes/pydt.pyi",
+      "line_at_review": 801,
       "symbol": "fromtimestamp",
-      "statement": "def fromtimestamp(cls, ts: SupportsFloat | SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
+      "statement": "def fromtimestamp(cls, /, ts: _BinaryNumber, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -472,10 +406,10 @@
       "id": "TY041"
     },
     {
-      "file": "src/rstimes/pydt.py",
-      "line_at_review": 812,
+      "file": "src/rstimes/pydt.pyi",
+      "line_at_review": 907,
       "symbol": "fromisocalendar",
-      "statement": "def fromisocalendar(cls, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
+      "statement": "def fromisocalendar(cls, /, year: SupportsIndex, week: SupportsIndex, weekday: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:",
       "rules": [
         "reportIncompatibleMethodOverride"
       ],
@@ -504,6 +438,168 @@
         "tools/wheel_smoke.py"
       ],
       "static_guard": "reportUnnecessaryTypeIgnoreComment=error"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 2284,
+      "symbol": "round",
+      "statement": "def round(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY053"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 2307,
+      "symbol": "ceil",
+      "statement": "def ceil(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY054"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 2330,
+      "symbol": "floor",
+      "statement": "def floor(self, freq: str | _dt.timedelta | pd.DateOffset='s') -> Self:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY055"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 2354,
+      "symbol": "snap",
+      "statement": "def snap(self, unit: str='s') -> Self:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY056"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 3596,
+      "symbol": "diff",
+      "statement": "def diff(self, dtobj: _DiffInput, unit: _DiffUnit, absolute: _Boolean=False, inclusive: Literal['one', 'both', 'neither']='one') -> pd.Index:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY057"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 2873,
+      "symbol": "strftime",
+      "statement": "def strftime(self, format: str) -> pd.Index:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY058"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 397,
+      "symbol": "tz_convert",
+      "statement": "def tz_convert(self, tz: _dt.tzinfo | str | None) -> Self:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY059"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 424,
+      "symbol": "tz_localize",
+      "statement": "def tz_localize(",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY060"
+    },
+    {
+      "file": "src/rstimes/pddt.pyi",
+      "line_at_review": 2050,
+      "symbol": "__sub__",
+      "statement": "def __sub__(self, other: object) -> Self | pd.TimedeltaIndex | pd.DatetimeIndex | NotImplementedType:",
+      "rules": [
+        "reportIncompatibleMethodOverride"
+      ],
+      "reason": "Approved Pddt date rounding, snap, boundary-diff, timezone and arithmetic/output contracts intentionally extend or differ from pandas; preserve the declared interface.",
+      "contract": "Q04 preserves final approved interfaces and genuine host protocols; narrow exceptions need evidence",
+      "runtime_tests": [
+        "tests/pddt/test_rewrite_timezones.py",
+        "tests/pddt/test_rewrite_diff.py",
+        "tests/pddt/test_rewrite_state.py"
+      ],
+      "static_guard": "reportUnnecessaryTypeIgnoreComment=error; no legacy type-ignore interpretation",
+      "id": "TY061"
     }
   ]
 }

@@ -7,6 +7,8 @@ import textwrap
 
 import pytest
 
+pytestmark = pytest.mark.core
+
 
 def run_child(source, *, script=None, options=()):
     """Keep process-local module changes isolated and bound a broken cache wait."""
@@ -17,12 +19,14 @@ def run_child(source, *, script=None, options=()):
     result = subprocess.run(
         [sys.executable, "-I", "-B", *options, *args],
         cwd=script.parent if script is not None else None,
-        capture_output=True, text=True, timeout=8,
+        capture_output=True, text=True, encoding="utf-8", timeout=8,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout)
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 def test_numpy_public_alias_changes_do_not_authorize_foreign_layouts():
     result = run_child('''
         import json
@@ -67,6 +71,7 @@ def test_numpy_capsule_preparation_can_reenter_before_publication():
                       "outer": 1704067200000000}
 
 
+@pytest.mark.dateutil
 def test_dateutil_type_preparation_can_reenter_before_publication():
     result = run_child('''
         import json, types
@@ -89,7 +94,12 @@ def test_dateutil_type_preparation_can_reenter_before_publication():
     assert result == {"entered": True, "inner": 2, "outer": 2}
 
 
-@pytest.mark.parametrize("missing", [[], ["pandas"], ["polars"], ["pandas", "polars"]])
+@pytest.mark.parametrize("missing", [
+    pytest.param([], marks=[pytest.mark.pandas, pytest.mark.polars]),
+    pytest.param(["pandas"], marks=pytest.mark.polars),
+    pytest.param(["polars"], marks=pytest.mark.pandas),
+    ["pandas", "polars"],
+])
 def test_only_requested_adapter_imports_its_dependency(missing):
     result = run_child('''
         import builtins, json, sys
@@ -143,7 +153,8 @@ def test_optional_package_internal_import_errors_are_not_hidden(package):
 
 
 @pytest.mark.parametrize("pkg,adapter,version", [
-    ("pandas", "Pddt", "2.3.3rc1"), ("polars", "Pldt", "2.0.0rc2"),
+    pytest.param("pandas", "Pddt", "2.3.3rc1", marks=pytest.mark.pandas),
+    pytest.param("polars", "Pldt", "2.0.0rc2", marks=pytest.mark.polars),
 ])
 @pytest.mark.parametrize("entry", [
     "from rstimes import ADAPTER",
@@ -209,7 +220,8 @@ def _dependency_warning_text(pkg, adapter, version):
 
 
 @pytest.mark.parametrize("pkg,adapter,version,submodule", [
-    ("pandas", "Pddt", "2.3.0", "pddt"), ("polars", "Pldt", "1.44.2", "pldt"),
+    pytest.param("pandas", "Pddt", "2.3.0", "pddt", marks=pytest.mark.pandas),
+    pytest.param("polars", "Pldt", "1.44.2", "pldt", marks=pytest.mark.polars),
 ])
 @pytest.mark.parametrize("entry,options", [
     ("rstimes.ADAPTER", ("-W", "error")),
@@ -269,6 +281,7 @@ def test_dependency_warning_as_error_leaves_adapter_retryable(
     assert result["warnings"] == [[True, message, str(script), result["line"]]]
 
 
+@pytest.mark.polars
 def test_polars_real_series_subclass_is_not_filtered_by_name():
     pl = pytest.importorskip("polars")
     from rstimes import parse_to_epoch
@@ -280,6 +293,8 @@ def test_polars_real_series_subclass_is_not_filtered_by_name():
     assert parse_to_epoch(value, unit="us") == 1704067200000000
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 def test_warm_third_party_dispatch_does_not_repeat_dependency_imports():
     result = run_child('''
         import builtins, json
@@ -380,6 +395,7 @@ def test_calendar_selectors_accept_index_protocol_once(method):
     assert calls == [1]
 
 
+@pytest.mark.dateutil
 def test_fake_relativedelta_does_not_gain_conversion_or_arithmetic():
     from dateutil.relativedelta import relativedelta
     from rstimes import Delta

@@ -1,25 +1,33 @@
 //! Registered datetime class, retained Python descriptors and pickle state.
 
-use super::fields::{_pydt_stored_timezone, parts};
-use pyo3::ffi;
+use super::fields::_pydt_stored_timezone;
+use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::PyTimeAccess;
-use pyo3::types::{PyDateTime, PyTuple, PyType, PyTzInfo};
+use pyo3::types::{PyDateTime, PyDict, PyTuple, PyType};
 
+pub(super) static DEFAULT_TIMETUPLE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+pub(super) static DEFAULT_FROMDATETIME: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 pub(super) static DATETIME_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 pub(super) static REPLACE_TIMEZONE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-pub(super) static ZONEINFO: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-pub(super) static ZONEINFO_KEY: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-pub(super) static REGION_OFFSET: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-// Only immutable standard-base descriptors are retained. A mutable child's
-// effective bound methods are still read on every qualification.
-type RegionMethod = (Py<PyAny>, ffi::PyCFunction);
-pub(super) static REGION_METHODS: PyOnceLock<Option<[RegionMethod; 2]>> = PyOnceLock::new();
-pub(super) static UTC_REGIONS: PyOnceLock<Vec<Py<PyAny>>> = PyOnceLock::new();
-pub(super) static TZINFO_FROMUTC: std::sync::OnceLock<ffi::PyCFunction> =
-    std::sync::OnceLock::new();
+
+/// Keep the original constructor identities and the live module namespace together.
+/// The constructor attributes and local timezone resolver may change after import.
+pub(super) struct Registration {
+    pub(super) namespace: Py<PyDict>,
+    pub(super) default_new: Py<PyAny>,
+    pub(super) datetime_init: Py<PyAny>,
+}
+
+static REGISTRATION: PyOnceLock<Registration> = PyOnceLock::new();
+
+pub(super) fn registration(py: Python<'_>) -> PyResult<&'static Registration> {
+    REGISTRATION
+        .get(py)
+        .ok_or_else(|| crate::error_context::runtime("Pydt not registered"))
+}
 
 /// Register the ordinary Python subclass; no PyO3 object tail is allocated.
 #[pyfunction]
@@ -32,22 +40,32 @@ pub(super) fn _pydt_register(
             "Pydt must inherit datetime",
         ));
     }
+    // Only immutable base definitions are cached. The public class is mutable.
+    let base = class.getattr("__base__")?.cast_into::<PyType>()?;
+    for (name, cache) in [
+        ("fromdatetime", &DEFAULT_FROMDATETIME),
+        ("timetuple", &DEFAULT_TIMETUPLE),
+    ] {
+        crate::python_cache::get_or_prepare(cache, class.py(), || -> PyResult<_> {
+            Ok(crate::protocol::method_definition(&base, name)?
+                .ok_or_else(|| crate::error_context::runtime("missing Pydt descriptor"))?
+                .unbind())
+        })?;
+    }
+    let py = class.py();
+    crate::python_cache::get_or_prepare(&REGISTRATION, py, || -> PyResult<_> {
+        let module = py.import("rstimes.pydt")?;
+        Ok(Registration {
+            namespace: module.dict().unbind(),
+            default_new: module.getattr("_DEFAULT_PYDT_NEW")?.unbind(),
+            datetime_init: py.get_type::<PyDateTime>().getattr("__init__")?.unbind(),
+        })
+    })?;
     let _ = CLASS.set(class.py(), class.clone().unbind());
     crate::state::object_getstate(class.py())?;
     crate::python_cache::get_or_prepare(&REPLACE_TIMEZONE, class.py(), || -> PyResult<_> {
         Ok(resolve_timezone.clone().unbind())
     })?;
-    let builtin = class
-        .py()
-        .get_type::<PyTzInfo>()
-        .call0()
-        .map_err(crate::error_context::external)?
-        .getattr("fromutc")
-        .map_err(crate::error_context::external)?;
-    // SAFETY: this is the immutable builtin tzinfo instance's bound C method.
-    if let Some(function) = unsafe { ffi::PyCFunction_GetFunction(builtin.as_ptr()) } {
-        let _ = TZINFO_FROMUTC.set(function);
-    }
     Ok(())
 }
 
@@ -56,10 +74,9 @@ pub(super) fn _pydt_register(
 pub(crate) fn is_exact(value: &Bound<'_, PyAny>) -> bool {
     CLASS
         .get(value.py())
-        .is_some_and(|base| value.get_type().is(base.bind(value.py())))
+        .is_some_and(|base| crate::py_ffi::exact_type(value, base.bind(value.py())))
 }
 
-/// Borrow checked date fields without invoking overridable Python properties.
 /// Build one date-first recipe using live definitions and normal user callbacks.
 #[pyfunction]
 pub(super) fn _pydt_reduce<'py>(

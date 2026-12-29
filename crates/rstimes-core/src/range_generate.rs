@@ -5,17 +5,22 @@ use crate::range_calendar::{Frequency, Kind};
 /// A normalized endpoint loses its original instant. Resolve only when
 /// stepping on instants or validating an explicitly requested resolution.
 pub fn endpoint<E>(
-    wall: i128,
-    instant: Option<i128>,
+    (wall, instant): (i128, Option<i128>),
     normalize: bool,
     calendar: bool,
     requested: Option<Unit>,
+    map_error: impl FnOnce(Error) -> E,
     resolve: impl FnOnce(i128) -> Result<(i128, bool), E>,
     validate: impl FnOnce(i128, Unit) -> Result<(), E>,
 ) -> Result<(i128, Option<i128>), E> {
     const DAY: i128 = 86_400_000_000_000;
     let (wall, instant) = if normalize {
-        (wall.div_euclid(DAY) * DAY, None)
+        let midnight = wall.div_euclid(DAY).checked_mul(DAY).ok_or_else(|| {
+            map_error(Error::Capacity(
+                "normalized endpoint exceeds native capacity",
+            ))
+        })?;
+        (midnight, None)
     } else {
         (wall, instant)
     };
@@ -56,18 +61,16 @@ pub enum Inclusive {
     Neither,
 }
 
-impl Inclusive {
-    /// Decode the shared endpoint vocabulary.
-    pub fn parse(value: &str) -> Result<Self, &'static str> {
-        match value {
-            "both" => Ok(Self::Both),
-            "left" => Ok(Self::Left),
-            "right" => Ok(Self::Right),
-            "neither" => Ok(Self::Neither),
-            _ => Err("inclusive must be 'both', 'left', 'right' or 'neither'"),
-        }
-    }
+options!(
+    Inclusive,
+    &'static str, "inclusive must be 'both', 'left', 'right' or 'neither'",
+    "both" => Self::Both,
+    "left" => Self::Left,
+    "right" => Self::Right,
+    "neither" => Self::Neither,
+);
 
+impl Inclusive {
     const fn bounds(self) -> (bool, bool) {
         (
             matches!(self, Self::Both | Self::Left),
@@ -469,6 +472,20 @@ pub fn generate<E: From<Error>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalized_endpoint_checks_the_floor_before_resolution() {
+        let result = endpoint(
+            (i128::MIN, None),
+            true,
+            true,
+            None,
+            std::convert::identity,
+            |_| panic!("unexpected resolution"),
+            |_, _| panic!("unexpected validation"),
+        );
+        assert!(matches!(result, Err(Error::Capacity(_))));
+    }
 
     #[test]
     fn trim_uses_request_equality_and_emitted_coordinates_separately() {

@@ -10,6 +10,9 @@ import pytest
 
 from rstimes import Delta, Pydt
 
+pytestmark = pytest.mark.core
+
+
 NS_DAY = 86_400_000_000_000
 
 
@@ -170,3 +173,23 @@ def test_single_float_specialization_agrees_with_independent_exact_sum(field,num
     expected=round(Fraction.from_float(number)*factors[field])
     assert_fixed(Delta(**{field:number}),expected)
     assert_fixed(Delta(years=0,**{field:number}),expected)
+
+
+def test_numpy_source_year_and_final_year_have_distinct_errors():
+    for end in ("9999-12-31", "9999-12-31T12:00:00"):
+        with pytest.raises(OverflowError):
+            np.datetime64(end) + Delta(days=1)
+    with pytest.raises(OverflowError):
+        np.datetime64("0001-01-01") - Delta(days=1)
+    with pytest.raises(ValueError) as invalid:
+        np.datetime64("0000-12-31") + Delta(days=1)
+    assert type(invalid.value) is ValueError
+
+
+def test_delta_numeric_slots_agree_with_canonical_fields():
+    value = Delta(days=1, nanoseconds=7)
+    assert hash(value) == hash(Delta(days=1, nanoseconds=7))
+    assert -value == Delta(days=-1, nanoseconds=-7)
+    assert abs(-value) == value
+    assert value + value == Delta(days=2, nanoseconds=14)
+    assert value - value == Delta()

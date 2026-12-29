@@ -10,6 +10,8 @@ from dateutil.parser import parserinfo
 
 from rstimes import Configs, Pydt, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.dateutil
+
 
 TRUTH_POSITIONS = [
     (entry, option)

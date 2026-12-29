@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 from rstimes import Configs, Pydt, parse
 
+pytestmark = pytest.mark.core
+
 
 class Index:
     def __index__(self):

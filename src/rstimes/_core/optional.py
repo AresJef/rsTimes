@@ -26,7 +26,7 @@ def require_pandas(requester: str = "Pddt"):
     except ModuleNotFoundError as error:
         if error.name != "pandas":
             raise
-        raise _own_error(ImportError(f"{requester} requires pandas; install rstimes[pandas]."))
+        raise _own_error(ImportError(f"{requester} requires pandas; install rstimes[pandas].")) from None
     return pandas
 
 
@@ -47,7 +47,7 @@ def require_polars():
     except ModuleNotFoundError as error:
         if error.name != "polars":
             raise
-        raise _own_error(ImportError('Pldt requires Polars; install "rstimes[polars]".'))
+        raise _own_error(ImportError('Pldt requires Polars; install "rstimes[polars]".')) from None
     return polars
 
 

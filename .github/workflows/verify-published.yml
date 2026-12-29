@@ -3,6 +3,9 @@ name: Verify an existing published release
 # Read-only recovery/revalidation: never rebuild or publish rsTimes files.
 # A cold t integration may qualify the fixed official upstream dependency.
 on:
+  workflow_run:
+    workflows: ["Publish verified native distributions"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -19,104 +22,232 @@ jobs:
   select:
     name: Verify original public release identity
     runs-on: ubuntu-24.04
+    permissions: { contents: read, actions: read }
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     outputs:
-      matrix: ${{ steps.identity.outputs.matrix }}
-      source: ${{ steps.identity.outputs.source }}
+      gil-matrix: ${{ steps.matrix.outputs.gil_matrix }}
+      t-matrix: ${{ steps.matrix.outputs.t_matrix }}
+      has-t: ${{ steps.matrix.outputs.has_t }}
+      source: ${{ steps.origin.outputs.source }}
       metadata-name: public-verification-metadata-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: "3.13.17"
       - run: python -m pip install --index-url https://pypi.org/simple packaging==26.3
-      - name: Read the certified existing files and native matrix
-        id: identity
+      - name: Verify the original tag and public files
+        id: origin
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: |
-          python - <<'PYCODE'
-          import hashlib
-          import json
-          import os
-          import subprocess
-          import sys
-          from pathlib import Path
-          from urllib.parse import quote
-
-          if not __debug__:
-              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
-          sys.path.insert(0, 'tools')
-          from distribution_manifest import release_matrix, validate_matrix
-          from github_release import api, gh
-          # These imports must also work at historical tag checkouts.
-          from release_candidate import digest_json, validate_performance
-
-          repo = os.environ['GITHUB_REPOSITORY']
-          tag = os.environ['RELEASE_TAG']
-          if repo != 'AresJef/rsTimes':
-              raise AssertionError(repo)
-          ref = api(f"repos/{repo}/git/ref/tags/{quote(tag, safe='')}")['object']
-          if ref['type'] != 'tag':
-              raise AssertionError("Expected an annotated tag")
-          annotated = api(f"repos/{repo}/git/tags/{ref['sha']}")
-          certificate = json.loads(annotated['message'])
-          if certificate['schema'] != 'rstimes-verified-release-v1' or tag != 'v' + certificate['version']:
-              raise AssertionError("Invalid certificate")
-          source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-          if annotated['object']['type'] != 'commit' or not (
-              annotated['object']['sha'] == certificate['source_commit'] == source
-          ):
-              raise AssertionError("Wrong source")
-          has_receipt = 'performance' in certificate
-          if has_receipt != ('performance_sha256' in certificate):
-              raise AssertionError("Incomplete performance certificate")
-          if has_receipt:
-              receipt = certificate['performance']
-              if not isinstance(receipt, dict) or not receipt or digest_json(receipt) != certificate['performance_sha256']:
-                  raise AssertionError("Invalid certified receipt")
-
-          download = ('release', 'download', tag, '--repo', repo, '--dir', 'bundle')
-          gh(*download, '--pattern', 'release-manifest.json', '--pattern', 'SHA256SUMS')
-          data = Path('bundle/release-manifest.json').read_bytes()
-          if hashlib.sha256(data).hexdigest() != certificate['manifest_sha256']:
-              raise AssertionError("Manifest digest mismatch")
-          manifest = json.loads(data)
-          if manifest['source_commit'] != source or manifest['version'] != certificate['version']:
-              raise AssertionError("Wrong manifest")
-          validate_matrix(manifest['wheels'], complete=True)
-          if len(manifest['sdists']) != 1:
-              raise AssertionError("Expected one sdist")
-          rows = manifest['wheels'] + manifest['sdists']
-          sums = ''.join(row['sha256'] + '  dist/' + row['filename'] + '\n' for row in rows)
-          if Path('bundle/SHA256SUMS').read_text() != sums:
-              raise AssertionError("Checksum list mismatch")
-          if has_receipt:
-              gh(*download, '--pattern', 'performance-receipt.json')
-              asset = json.loads(Path('bundle/performance-receipt.json').read_bytes())
-              validate_performance(asset, certificate, manifest)
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write('matrix=' + json.dumps(release_matrix(), separators=(',', ':')) + '\n')
-              output.write('source=' + source + '\n')
-          PYCODE
+          RELEASE_TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: python -I -B tools/resolve_public_tag.py --phase verify-origin --output-dir bundle --evidence-dir evidence
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.origin.outputs.source }}
+          path: target-source
+          persist-credentials: false
+      - name: Select the certified historical matrix
+        id: matrix
+        run: python -I -B tools/resolve_public_tag.py --phase prepare-matrix --target-source target-source --bundle-dir bundle --evidence-dir evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: public-verification-metadata-${{ github.run_id }}-${{ github.run_attempt }}
           path: bundle/
           if-no-files-found: error
+          retention-days: 2
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: public-select-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
           retention-days: 7
 
-  public-install:
-    name: PyPI install / ${{ matrix.platform.id }} / ${{ matrix.python.label }}
+  public-install-gil:
+    name: PyPI install / ${{ matrix.platform_id }} / gil
     needs: select
-    runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: ${{ matrix.python.free_threaded && 180 || 25 }}
+    permissions: { contents: read }
+    runs-on: ${{ fromJSON('{"macos-arm64":"macos-15","macos-x86_64":"macos-15-intel","windows-x86_64":"windows-2025","windows-arm64":"windows-11-arm","linux-x86_64":"ubuntu-24.04","linux-musl-x86_64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm","linux-musl-arm64":"ubuntu-24.04-arm","macos-arm64-legacy":"macos-14"}')[matrix.runner_key] }}
+    timeout-minutes: 100
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.select.outputs.gil-matrix) }}
+    env:
+      TZ: UTC
+      PYTHONUTF8: "1"
+      CARGO_BUILD_JOBS: "2"
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.select.outputs.source }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.select.outputs.metadata-name }}
+          path: bundle/
+      - name: Resolve desktop interpreter versions by minor
+        if: runner.os != 'Linux'
+        id: versions
+        shell: pwsh
+        env:
+          PYTHONS: ${{ toJSON(matrix.pythons) }}
+        run: |
+          foreach ($py in ($env:PYTHONS | ConvertFrom-Json)) {
+            $key = 'py' + $py.minor.Replace('.', '')
+            "$key=$($py.version)" >> $env:GITHUB_OUTPUT
+          }
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.13.17"
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        id: py312
+        continue-on-error: true
+        if: success() && !cancelled() && runner.os != 'Linux' && contains(matrix.pythons.*.minor, '3.12')
+        with:
+          python-version: ${{ steps.versions.outputs.py312 }}
+          architecture: ${{ matrix.platform.arch }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        id: py313
+        continue-on-error: true
+        if: success() && !cancelled() && runner.os != 'Linux' && contains(matrix.pythons.*.minor, '3.13')
+        with:
+          python-version: ${{ steps.versions.outputs.py313 }}
+          architecture: ${{ matrix.platform.arch }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        id: py314
+        continue-on-error: true
+        if: success() && !cancelled() && runner.os != 'Linux' && contains(matrix.pythons.*.minor, '3.14')
+        with:
+          python-version: ${{ steps.versions.outputs.py314 }}
+          architecture: ${{ matrix.platform.arch }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        id: py315
+        continue-on-error: true
+        if: success() && !cancelled() && runner.os != 'Linux' && contains(matrix.pythons.*.minor, '3.15')
+        with:
+          python-version: ${{ steps.versions.outputs.py315 }}
+          architecture: ${{ matrix.platform.arch }}
+      - name: Check Linux host interpreter settings
+        if: runner.os == 'Linux'
+        run: |
+          python -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+          PYCODE
+      - name: Exercise each public ABI with fresh download and receipt paths
+        env:
+          PLATFORM_ID: ${{ matrix.platform_id }}
+          PYTHONS: ${{ toJSON(matrix.pythons) }}
+          PY312: ${{ steps.py312.outputs.python-path }}
+          PY313: ${{ steps.py313.outputs.python-path }}
+          PY314: ${{ steps.py314.outputs.python-path }}
+          PY315: ${{ steps.py315.outputs.python-path }}
+          PY312_OUTCOME: ${{ steps.py312.outcome }}
+          PY313_OUTCOME: ${{ steps.py313.outcome }}
+          PY314_OUTCOME: ${{ steps.py314.outcome }}
+          PY315_OUTCOME: ${{ steps.py315.outcome }}
+          IMAGE: ${{ matrix.platform.container }}
+          LINUX_PYTHON: ${{ matrix.pythons[0].linux_python }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            command=(docker run --rm -i --volume "$PWD:/project" --workdir /project
+              --env TZ=UTC --env PYTHONUTF8=1 --env PYTHONOPTIMIZE --env PYTHONS --env PLATFORM_ID
+              --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/project
+              "$IMAGE" "$LINUX_PYTHON")
+          else
+            # Only a successful setup may drive the loop, even if a later setup changed PATH.
+            driver=""
+            for key in PY312 PY313 PY314 PY315; do
+              outcome="${key}_OUTCOME"
+              if [[ "${!outcome}" == success && -n "${!key}" ]]; then
+                driver="${!key}"
+                break
+              fi
+            done
+            if [[ -z "$driver" ]]; then
+              echo "No selected desktop ABI has a successful setup with a Python executable" >&2
+              exit 1
+            fi
+            command=("$driver")
+          fi
+          "${command[@]}" -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          failures = {}
+          for py in json.loads(os.environ["PYTHONS"]):
+              minor = py["minor"]
+              moves = {
+                  Path("evidence"): Path("collected-evidence") / minor,
+                  Path("pypi-wheel"): Path(".local/public-download-trash") / minor,
+              }
+              for path in [*moves, *moves.values()]:
+                  if os.path.lexists(path):
+                      raise SystemExit(f"Refusing pre-existing path: {path}")
+              if sys.platform == "linux":
+                  executable = py["linux_python"]
+              else:
+                  key = "PY" + minor.replace(".", "")
+                  outcome = os.environ[key + "_OUTCOME"]
+                  executable = os.environ[key]
+                  if outcome != "success" or not executable:
+                      failures[minor] = f"setup-python outcome={outcome}, path provided={bool(executable)}"
+                      continue
+              try:
+                  subprocess.run([executable, "-I", "-B", "-c",
+                                  'import os\nif not __debug__ or os.environ.get("PYTHONOPTIMIZE"): raise SystemExit(1)'],
+                                 check=True)
+                  subprocess.run([executable, "-m", "pip", "install", "--index-url",
+                                  "https://pypi.org/simple", "packaging==26.3"], check=True)
+                  subprocess.run([executable, "-I", "-B", "tools/download_public.py",
+                                  "--platform-id", os.environ["PLATFORM_ID"], "--python-minor", minor], check=True)
+              except subprocess.CalledProcessError as error:
+                  failures[minor] = error.returncode
+              except OSError as error:
+                  failures[minor] = str(error)
+              finally:
+                  for source, target in moves.items():
+                      if os.path.lexists(source):
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          source.rename(target)
+              print(minor, failures.get(minor, 0), flush=True)
+          if failures:
+              raise SystemExit(f"Public ABI failures: {failures}")
+          PYCODE
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: public-verification-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform_id }}-gil
+          path: collected-evidence/
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+          retention-days: 7
+
+  public-install-t:
+    name: PyPI install / ${{ matrix.platform_id }} / ${{ matrix.python.label }}
+    if: needs.select.outputs.has-t == 'true'
+    needs: select
+    permissions: { contents: read }
+    runs-on: ${{ fromJSON('{"macos-arm64":"macos-15","macos-x86_64":"macos-15-intel","windows-x86_64":"windows-2025","windows-arm64":"windows-11-arm","linux-x86_64":"ubuntu-24.04","linux-musl-x86_64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm","linux-musl-arm64":"ubuntu-24.04-arm","macos-arm64-legacy":"macos-14"}')[matrix.runner_key] }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.t-matrix) }}
     env:
       TZ: UTC
       PYTHONUTF8: "1"
@@ -137,10 +268,16 @@ jobs:
         with:
           name: ${{ needs.select.outputs.metadata-name }}
           path: bundle/
+      - name: Check host interpreter settings
+        run: |
+          python -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+          PYCODE
       - name: Prepare fixed validation metadata tools
         run: python -m pip install --index-url https://pypi.org/simple packaging==26.3
       - name: Qualify official dependency only for internal t integration
-        if: matrix.python.free_threaded
         uses: ./.github/actions/internal-polars-runtime
         with:
           platform-id: ${{ matrix.platform.id }}
@@ -150,25 +287,37 @@ jobs:
           target: ${{ matrix.platform.target }}
           manylinux: ${{ matrix.platform.manylinux }}
           container: ${{ matrix.platform.container }}
-      - name: Download and verify public wheel on native desktop
-        if: runner.os != 'Linux'
-        run: python -I -B tools/download_public.py --platform-id "${{ matrix.platform.id }}" --python-minor "${{ matrix.python.minor }}" ${{ matrix.python.free_threaded && '--free-threaded --internal-polars .local/internal-polars-wheels' || '' }}
-      - name: Download and verify public wheel in matching Linux libc
-        if: runner.os == 'Linux'
+      - name: Exercise the public free-threaded wheel
+        env:
+          PLATFORM_ID: ${{ matrix.platform_id }}
+          MINOR: ${{ matrix.python.minor }}
+          IMAGE: ${{ matrix.platform.container }}
+          LINUX_PYTHON: ${{ matrix.python.linux_python }}
         run: |
-          docker run --rm --volume "$PWD:/project" --workdir /project \
-            --env TZ=UTC --env PYTHONUTF8=1 \
-            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory \
-            --env GIT_CONFIG_VALUE_0=/project \
-            --env RSTIMES_VALIDATION_PYTHON="${{ matrix.python.linux_python }}" \
-            "${{ matrix.platform.container }}" /bin/bash -e -c '
-              "$RSTIMES_VALIDATION_PYTHON" -m pip install --index-url https://pypi.org/simple packaging==26.3
-              "$RSTIMES_VALIDATION_PYTHON" -I -B tools/download_public.py "$@"
-            ' -- --platform-id "${{ matrix.platform.id }}" --python-minor "${{ matrix.python.minor }}" ${{ matrix.python.free_threaded && '--free-threaded --internal-polars .local/internal-polars-wheels' || '' }}
+          command=(python)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            command=(docker run --rm -i --volume "$PWD:/project" --workdir /project
+              --env TZ=UTC --env PYTHONUTF8=1 --env PYTHONOPTIMIZE --env PLATFORM_ID --env MINOR
+              --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/project
+              "$IMAGE" "$LINUX_PYTHON")
+          fi
+          "${command[@]}" -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+          import subprocess
+          import sys
+          if sys.platform == "linux":
+              subprocess.run([sys.executable, "-m", "pip", "install", "--index-url",
+                              "https://pypi.org/simple", "packaging==26.3"], check=True)
+          subprocess.run([sys.executable, "-I", "-B", "tools/download_public.py",
+                          "--platform-id", os.environ["PLATFORM_ID"], "--python-minor", os.environ["MINOR"],
+                          "--free-threaded", "--internal-polars", ".local/internal-polars-wheels"], check=True)
+          PYCODE
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: public-verification-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform.id }}-${{ matrix.python.label }}
+          name: public-verification-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform_id }}-${{ matrix.python.label }}
           path: evidence/
-          if-no-files-found: error
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 7

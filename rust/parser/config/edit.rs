@@ -1,6 +1,7 @@
 //! Token validation, namespace edits and detached display containers.
 
 use super::{Configs, read, write};
+use crate::parser::text::UNICODE;
 use crate::parser::text::{TextView, ascii_letter, digit, space, tokenize};
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -8,8 +9,10 @@ use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::{PyDict, PySet, PyString};
 use rstimes_core::parser::rules::{Namespace, Owner, Token, defaults};
+use rstimes_core::parser::text_utf8::{CodepointSlice, Tokens, tokenize_into};
+use std::collections::HashMap;
 
-fn encode(s: &Bound<'_, PyAny>) -> PyResult<Token> {
+pub(super) fn encode(s: &Bound<'_, PyAny>) -> PyResult<Token> {
     let s = s.cast::<PyString>()?;
     let view = TextView::new(s);
     Ok(view.range(0, view.len()))
@@ -23,7 +26,7 @@ pub(super) fn validate_token_type(token: &Bound<'_, PyAny>) -> PyResult<()> {
     }
     Ok(())
 }
-fn variants(low: &Bound<'_, PyString>, key: &Token) -> PyResult<[Token; 3]> {
+fn variants(py: Python<'_>, key: &Token) -> PyResult<[Token; 3]> {
     if key.iter().all(|c| *c < 128) {
         let lower = key.clone();
         let upper = key
@@ -48,6 +51,7 @@ fn variants(low: &Bound<'_, PyString>, key: &Token) -> PyResult<[Token; 3]> {
             .collect();
         return Ok([lower, upper, title]);
     }
+    let low = decode(py, key)?;
     Ok([
         key.clone(),
         encode(
@@ -67,14 +71,20 @@ fn validate_recognized_form(
     py: Python<'_>,
     namespace: usize,
     variant: &[u32],
+    scratch: &mut Option<Tokens>,
     value: i32,
 ) -> PyResult<()> {
     if namespace == 0 && variant.len() == 1 && space(variant[0]) {
         return Ok(());
     }
-    let text = decode(py, variant)?;
-    let view = TextView::new(&text);
-    let tokens = tokenize(&view, 0);
+    let view = CodepointSlice(variant, UNICODE);
+    let tokens = match scratch {
+        Some(tokens) => {
+            tokenize_into(&view, 0, tokens);
+            tokens
+        }
+        None => scratch.insert(tokenize(&view, 0)),
+    };
     let one_token = tokens.len() == 1 && tokens.get(0) == Some(variant);
     let usable = one_token
         && variant.first().is_some_and(|&ch| !digit(ch) && !space(ch))
@@ -97,7 +107,7 @@ fn validate_recognized_form(
         "ConfigError",
         format!(
             "Token {} for {} cannot be read as one {} alias; use a single word{}",
-            crate::error_context::preview(&text)?,
+            crate::error_context::preview_codepoints(py, variant)?,
             NAMES[namespace],
             NAMES[namespace],
             if namespace == 3 {
@@ -141,11 +151,7 @@ fn ensure_token(i: usize, token: &Bound<'_, PyAny>) -> PyResult<()> {
     }
     Ok(())
 }
-fn normalize<'py>(
-    py: Python<'_>,
-    i: usize,
-    token: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn normalize(py: Python<'_>, i: usize, token: &Bound<'_, PyAny>) -> PyResult<Token> {
     let ns = NAMES[i];
     if !token.is_instance_of::<PyString>() {
         return Err(crate::error_context::type_error(format!(
@@ -153,14 +159,21 @@ fn normalize<'py>(
             crate::error_context::preview(token)?
         )));
     }
-    if TextView::new(token.cast::<PyString>()?).len() == 0 {
+    let view = TextView::new(token.cast::<PyString>()?);
+    if view.len() == 0 {
         return Err(crate::error_context::domain(
             py,
             "ConfigError",
             format!("Token for 'Configs.{ns}' cannot be an empty string."),
         ));
     }
-    if token.is_exact_instance_of::<PyString>() {
+    if let Some(ascii) = view.as_ascii_str() {
+        return Ok(ascii
+            .bytes()
+            .map(|b| u32::from(b.to_ascii_lowercase()))
+            .collect());
+    }
+    let lower = if token.is_exact_instance_of::<PyString>() {
         token.call_method0("lower")
     } else {
         // The builtin descriptor reads the same immutable Unicode storage;
@@ -171,7 +184,8 @@ fn normalize<'py>(
             .getattr("lower")?
             .call1((token,))
     }
-    .map_err(crate::error_context::external)
+    .map_err(crate::error_context::external)?;
+    encode(&lower)
 }
 
 pub(super) fn checked_code(value: &Bound<'_, PyAny>) -> PyResult<i32> {
@@ -196,8 +210,7 @@ fn base_entry(
     token: &Bound<'_, PyAny>,
     value: i64,
 ) -> PyResult<(Token, i32)> {
-    let low = normalize(py, i, token)?;
-    let key = encode(&low)?;
+    let key = normalize(py, i, token)?;
     let (min, max) = match i {
         3 => (-86399, 86399),
         4 => (1, 12),
@@ -227,9 +240,9 @@ pub(super) fn add(
     value: i64,
 ) -> PyResult<bool> {
     let (key, value) = base_entry(receiver.py(), i, token, value)?;
-    let mut owner = read(receiver)?.owners[i].clone();
+    let mut owner = copy_base(&read(receiver)?.owners[i]);
     owner.put_base(key, value);
-    let owner = rebuild_namespace(receiver.py(), i, owner)?;
+    let owner = rebuild_namespace(receiver.py(), i, owner, true)?;
     commit_namespace(receiver, i, owner)?;
     Ok(true)
 }
@@ -261,7 +274,7 @@ fn conflict_error(py: Python<'_>, i: usize, key: Token, j: usize) -> PyResult<()
         "ConfigError",
         format!(
             "recognized token {} for {} conflicts with {}",
-            crate::error_context::preview(decode(py, &key)?.as_any())?,
+            crate::error_context::preview_codepoints(py, &key)?,
             NAMES[i],
             NAMES[j]
         ),
@@ -277,35 +290,43 @@ fn commit_namespace(receiver: &Bound<'_, Configs>, i: usize, owner: Owner) -> Py
     set_namespace(receiver, i, owner)
 }
 
-/// Rebuild only an edited namespace; parsing continues to borrow native maps.
-fn rebuild_namespace(py: Python<'_>, i: usize, mut owner: Owner) -> PyResult<Owner> {
-    let entries: Vec<_> = owner
-        .base_entries()
-        .map(|(key, value)| (key.clone(), value))
-        .collect();
-    owner.clear_recognition();
-    for (key, value) in entries {
-        let low = decode(py, &key)?;
-        for variant in variants(&low, &key)? {
-            validate_recognized_form(py, i, &variant, value)?;
-            if owner
-                .ext
-                .get(&variant)
-                .is_some_and(|previous| *previous != value)
-            {
+fn copy_base(source: &Owner) -> Owner {
+    let mut owner = Namespace::default();
+    for (key, value) in source.base_entries() {
+        owner.put_base(key.clone(), value);
+    }
+    owner
+}
+
+/// Removing a base cannot introduce an invalid spelling.
+fn rebuild_namespace(
+    py: Python<'_>,
+    i: usize,
+    mut owner: Owner,
+    validate: bool,
+) -> PyResult<Owner> {
+    let mut ext = HashMap::with_capacity(owner.base.len() * 3);
+    let mut scratch = None;
+    for (key, value) in owner.base_entries() {
+        for variant in variants(py, key)? {
+            if validate {
+                validate_recognized_form(py, i, &variant, &mut scratch, value)?;
+            }
+            if ext.get(&variant).is_some_and(|previous| *previous != value) {
                 return Err(crate::error_context::domain(
                     py,
                     "ConfigError",
                     format!(
                         "recognized token {} has conflicting values in {}",
-                        crate::error_context::preview(decode(py, &variant)?.as_any())?,
+                        crate::error_context::preview_codepoints(py, &variant)?,
                         NAMES[i]
                     ),
                 ));
             }
-            owner.put_ext(variant, value);
+            ext.insert(variant, value);
         }
     }
+    owner.ext = ext;
     Ok(owner)
 }
 
@@ -314,13 +335,16 @@ pub(super) fn remove(
     i: usize,
     token: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    let low = normalize(receiver.py(), i, token)?;
-    let key = encode(&low)?;
-    let mut owner = read(receiver)?.owners[i].clone();
-    if !owner.remove_base(&key) {
-        return Ok(false);
-    }
-    let owner = rebuild_namespace(receiver.py(), i, owner)?;
+    let key = normalize(receiver.py(), i, token)?;
+    let mut owner = {
+        let cfg = read(receiver)?;
+        if !cfg.owners[i].base.contains_key(&key) {
+            return Ok(false);
+        }
+        copy_base(&cfg.owners[i])
+    };
+    owner.remove_base(&key);
+    let owner = rebuild_namespace(receiver.py(), i, owner, false)?;
     set_namespace(receiver, i, owner)?;
     Ok(true)
 }
@@ -380,7 +404,10 @@ pub(super) fn display<'py>(
     let out = build_display(py, &owner, i)?;
     let candidate = Some((owner, out.clone().unbind()));
     #[cfg(not(Py_GIL_DISABLED))]
-    let retired = std::mem::replace(&mut write(receiver)?.cache[i], candidate);
+    let retired = std::mem::replace(
+        &mut std::sync::LazyLock::force_mut(&mut write(receiver)?.cache)[i],
+        candidate,
+    );
     #[cfg(Py_GIL_DISABLED)]
     let retired = {
         let mut slots = cache
@@ -395,16 +422,17 @@ pub(super) fn display<'py>(
 fn set_namespace(receiver: &Bound<'_, Configs>, i: usize, owner: Owner) -> PyResult<()> {
     let retired = {
         let mut cfg = write(receiver)?;
-        let previous = std::mem::replace(&mut cfg.owners[i], owner);
+        cfg.owners.replace(i, owner);
         #[cfg(not(Py_GIL_DISABLED))]
-        let cached = cfg.cache[i].take();
+        let cached = std::sync::LazyLock::get_mut(&mut cfg.cache).and_then(|slots| slots[i].take());
         #[cfg(Py_GIL_DISABLED)]
-        let cached = cfg
-            .cache
-            .lock_py_attached(receiver.py())
-            .unwrap_or_else(|error| error.into_inner())[i]
-            .take();
-        (previous, cached)
+        let cached = std::sync::LazyLock::get(&cfg.cache).and_then(|cache| {
+            cache
+                .lock_py_attached(receiver.py())
+                .unwrap_or_else(|error| error.into_inner())[i]
+                .take()
+        });
+        cached
     };
     drop(retired);
     Ok(())
@@ -470,7 +498,7 @@ pub(super) fn replace(
 /// Each new table is checked only against the prefix already built.
 pub(super) fn import_namespace(
     py: Python<'_>,
-    owners: &mut [Namespace; 8],
+    owners: &mut super::RuleOwners,
     i: usize,
     entries: NamespaceEntries,
 ) -> PyResult<()> {
@@ -478,7 +506,7 @@ pub(super) fn import_namespace(
     if let Some((key, j)) = validate_namespace(owners, i, i, &owner) {
         return conflict_error(py, i, key, j);
     }
-    owners[i] = owner;
+    owners.replace(i, owner);
     Ok(())
 }
 
@@ -494,5 +522,5 @@ fn build_namespace(py: Python<'_>, i: usize, entries: NamespaceEntries) -> PyRes
         let (key, number) = base_entry(py, i, token, number)?;
         owner.put_base(key, number);
     }
-    rebuild_namespace(py, i, owner)
+    rebuild_namespace(py, i, owner, true)
 }

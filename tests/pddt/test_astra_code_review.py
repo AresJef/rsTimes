@@ -12,6 +12,8 @@ import pytest
 
 from rstimes import Delta, Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("base", [Delta, timedelta, pd.Timedelta],
                          ids=["Delta", "timedelta", "pandas-Timedelta"])

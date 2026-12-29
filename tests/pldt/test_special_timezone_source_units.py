@@ -6,9 +6,12 @@ import numpy as np
 import polars as pl
 import pytest
 
+pytestmark = [pytest.mark.polars, pytest.mark.pandas]
+
+
 pd = pytest.importorskip("pandas", reason="pandas source unit integration requires optional pandas")
 from rstimes import Pldt
-from test_timezone_origin_and_roles import file_zone, PassiveZone
+from rstimes_test_support.pldt_fixtures import file_zone, PassiveZone
 
 
 def source_at_noon(unit, kind=ZoneInfo, year=2024):

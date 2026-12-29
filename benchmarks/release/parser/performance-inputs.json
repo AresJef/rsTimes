@@ -1,0 +1,812 @@
+[
+  {
+    "id": "G01",
+    "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+    "setup": "",
+    "sources": [
+      "paired/performance-inputs.json#G01"
+    ]
+  },
+  {
+    "id": "G02",
+    "expression": "parse_to_epoch(\"2024-05-07T15:30:01.123456789\",unit=\"ns\")",
+    "setup": "",
+    "sources": [
+      "paired/performance-inputs.json#G02"
+    ]
+  },
+  {
+    "id": "G04",
+    "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+    "setup": "",
+    "sources": [
+      "pydt/performance-inputs.json#G04"
+    ]
+  },
+  {
+    "id": "G05",
+    "expression": "parse(\"May 7, 2024 15:30:01.123456\")",
+    "setup": "",
+    "sources": [
+      "pydt/performance-inputs.json#G05"
+    ]
+  },
+  {
+    "id": "G06",
+    "expression": "parse(np.datetime64(\"2024-05-07T15:30:01.123456789\",\"ns\"))",
+    "setup": "",
+    "sources": [
+      "pydt/performance-inputs.json#G06"
+    ]
+  },
+  {
+    "id": "B02",
+    "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+    "setup": "",
+    "sources": [
+      "r18/shared_inputs.json#B02"
+    ]
+  },
+  {
+    "id": "S023",
+    "expression": "parse_str('2024-05-07T15:30:01.123456',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S023",
+      "pddt/shared_inputs.json#S023"
+    ]
+  },
+  {
+    "id": "S024",
+    "expression": "parse_str('2024-05-07T15:30:01.123456+08:00',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S024",
+      "pddt/shared_inputs.json#S024"
+    ]
+  },
+  {
+    "id": "S025",
+    "expression": "parse_str('7 May 2024 15:30:01',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S025",
+      "pddt/shared_inputs.json#S025"
+    ]
+  },
+  {
+    "id": "S026",
+    "expression": "parse_str('2024-05-07 15 h 30 m 1 s',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S026",
+      "pddt/shared_inputs.json#S026"
+    ]
+  },
+  {
+    "id": "S027",
+    "expression": "parse_str('2024/05/07 15:30:01',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S027",
+      "pddt/shared_inputs.json#S027"
+    ]
+  },
+  {
+    "id": "S028",
+    "expression": "parse_str('Tue 2024-05-07 15:30',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S028",
+      "pddt/shared_inputs.json#S028"
+    ]
+  },
+  {
+    "id": "S029",
+    "expression": "parse_str('2024-05-07 15:30 America/New_York',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S029",
+      "pddt/shared_inputs.json#S029"
+    ]
+  },
+  {
+    "id": "S030",
+    "expression": "parse_str('May 7 2024 3:30 PM',cfg=cfg,ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S030",
+      "pddt/shared_inputs.json#S030"
+    ]
+  },
+  {
+    "id": "S031",
+    "expression": "parse(dt)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S031",
+      "pddt/shared_inputs.json#S031"
+    ]
+  },
+  {
+    "id": "S032",
+    "expression": "parse(date(2024,5,7))",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S032",
+      "pddt/shared_inputs.json#S032"
+    ]
+  },
+  {
+    "id": "S033",
+    "expression": "parse(pd.Timestamp(dt))",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S033",
+      "pddt/shared_inputs.json#S033"
+    ]
+  },
+  {
+    "id": "S034",
+    "expression": "parse(1715095801.125)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S034",
+      "pddt/shared_inputs.json#S034"
+    ]
+  },
+  {
+    "id": "S035",
+    "expression": "parse_str('May 7',default=dt)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S035",
+      "pddt/shared_inputs.json#S035"
+    ]
+  },
+  {
+    "id": "S036",
+    "expression": "parse(dt,default=dt)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S036",
+      "pddt/shared_inputs.json#S036"
+    ]
+  },
+  {
+    "id": "S037",
+    "expression": "parse_to_epoch('2024-05-07 15:30:01.123456',unit='us')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S037",
+      "pddt/shared_inputs.json#S037"
+    ]
+  },
+  {
+    "id": "S038",
+    "expression": "parse_to_epoch('2024-05-07 15:30:01.123456Z',unit='ns',ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S038",
+      "pddt/shared_inputs.json#S038"
+    ]
+  },
+  {
+    "id": "S039",
+    "expression": "parse_to_epoch('2024-05-07 15:30 America/New_York',cfg=cfg,unit='ns',ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S039",
+      "pddt/shared_inputs.json#S039"
+    ]
+  },
+  {
+    "id": "S040",
+    "expression": "parse_to_epoch(1715095801,unit='ns')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S040",
+      "pddt/shared_inputs.json#S040"
+    ]
+  },
+  {
+    "id": "S041",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[Y]')",
+    "sources": [
+      "pldt/shared_inputs.json#S041",
+      "pddt/shared_inputs.json#S041"
+    ]
+  },
+  {
+    "id": "S042",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[M]')",
+    "sources": [
+      "pldt/shared_inputs.json#S042",
+      "pddt/shared_inputs.json#S042"
+    ]
+  },
+  {
+    "id": "S043",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[W]')",
+    "sources": [
+      "pldt/shared_inputs.json#S043",
+      "pddt/shared_inputs.json#S043"
+    ]
+  },
+  {
+    "id": "S044",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[D]')",
+    "sources": [
+      "pldt/shared_inputs.json#S044",
+      "pddt/shared_inputs.json#S044"
+    ]
+  },
+  {
+    "id": "S045",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[h]')",
+    "sources": [
+      "pldt/shared_inputs.json#S045",
+      "pddt/shared_inputs.json#S045"
+    ]
+  },
+  {
+    "id": "S046",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[m]')",
+    "sources": [
+      "pldt/shared_inputs.json#S046",
+      "pddt/shared_inputs.json#S046"
+    ]
+  },
+  {
+    "id": "S047",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[s]')",
+    "sources": [
+      "pldt/shared_inputs.json#S047",
+      "pddt/shared_inputs.json#S047"
+    ]
+  },
+  {
+    "id": "S048",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[ms]')",
+    "sources": [
+      "pldt/shared_inputs.json#S048",
+      "pddt/shared_inputs.json#S048"
+    ]
+  },
+  {
+    "id": "S049",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[us]')",
+    "sources": [
+      "pldt/shared_inputs.json#S049",
+      "pddt/shared_inputs.json#S049"
+    ]
+  },
+  {
+    "id": "S050",
+    "expression": "parse(nv)",
+    "setup": "nv=np.datetime64('2024-05-07T15:30:01.123456789').astype('datetime64[ns]')",
+    "sources": [
+      "pldt/shared_inputs.json#S050",
+      "pddt/shared_inputs.json#S050"
+    ]
+  },
+  {
+    "id": "S051",
+    "expression": "Configs.from_parserinfo(info).yearfirst",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S051",
+      "pddt/shared_inputs.json#S051"
+    ]
+  },
+  {
+    "id": "N001",
+    "expression": "Configs()",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#N001"
+    ]
+  },
+  {
+    "id": "N002",
+    "expression": "Configs.from_parserinfo(custom_info).month",
+    "setup": "class Info(type(info)):\n    MONTHS=[(\"customjanuary\",)]+type(info).MONTHS[1:]\ncustom_info=Info(dayfirst=True)",
+    "sources": [
+      "pldt/shared_inputs.json#N002"
+    ]
+  },
+  {
+    "id": "N012",
+    "expression": "parse_str('7 custommay 2024',cfg=custom_cfg)",
+    "setup": "custom_cfg=Configs();custom_cfg.add_month('custommay',5)",
+    "sources": [
+      "pldt/shared_inputs.json#N012"
+    ]
+  },
+  {
+    "id": "N013",
+    "expression": "parse_to_epoch('2024-05-07T15:30:01.123456+08:00',unit='ns',ignoretz=False)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#N013"
+    ]
+  },
+  {
+    "id": "S052",
+    "expression": "repr(cfg)",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#S052",
+      "pddt/shared_inputs.json#S052"
+    ]
+  },
+  {
+    "id": "O101",
+    "expression": "parse_str(\"2024-05-07T15:30:01.123456\")",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#O101"
+    ]
+  },
+  {
+    "id": "O102",
+    "expression": "parse_str(\"7 harvést 2024\",cfg=unicode_cfg)",
+    "setup": "unicode_cfg=Configs();unicode_cfg.add_month(\"harvést\",5)",
+    "sources": [
+      "pldt/shared_inputs.json#O102"
+    ]
+  },
+  {
+    "id": "O103",
+    "expression": "parse_str(long_text)",
+    "setup": "long_text=\"2024-05-07\"+\" \"*10000",
+    "sources": [
+      "pldt/shared_inputs.json#O103"
+    ]
+  },
+  {
+    "id": "O104",
+    "expression": "parse_str(\"7 May 2024\",cfg=restored_cfg)",
+    "setup": "restored_cfg=pickle.loads(pickle.dumps(cfg))",
+    "sources": [
+      "pldt/shared_inputs.json#O104"
+    ]
+  },
+  {
+    "id": "O105",
+    "expression": "parse_to_epoch(1e-9,unit=\"ns\")",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#O105"
+    ]
+  },
+  {
+    "id": "EP01",
+    "expression": "parse_to_epoch('1969-12-31T23:59:59.999999999',unit='s')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EP01"
+    ]
+  },
+  {
+    "id": "EP02",
+    "expression": "parse_to_epoch('1969-12-31T23:59:59.999999999',unit='ms')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EP02"
+    ]
+  },
+  {
+    "id": "EP03",
+    "expression": "parse_to_epoch('9999-12-31T23:59:59.123456789',unit='us')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EP03"
+    ]
+  },
+  {
+    "id": "EW01",
+    "expression": "parse_to_epoch('9999-12-31T23:59:59.123456789',unit='ns')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EW01"
+    ]
+  },
+  {
+    "id": "EW02",
+    "expression": "parse_to_epoch(2**80,unit='s')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EW02"
+    ]
+  },
+  {
+    "id": "EG01",
+    "expression": "parse_to_epoch(1500000000,unit='s')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EG01"
+    ]
+  },
+  {
+    "id": "EG02",
+    "expression": "parse_to_epoch(2**31-1,unit='s')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EG02"
+    ]
+  },
+  {
+    "id": "EG03",
+    "expression": "parse_to_epoch(12345,unit='s')",
+    "setup": "",
+    "sources": [
+      "pldt/shared_inputs.json#EG03"
+    ]
+  },
+  {
+    "id": "US01",
+    "expression": "parse_to_epoch('2024-05-07T15:30:01.123456',unit=output_unit,input_unit=numeric_unit)",
+    "setup": "class UnitText(str):\n    def __str__(self):\n        raise AssertionError(\"unit text must use actual Unicode data\")\n    def __repr__(self):\n        raise AssertionError(\"recognized unit does not call repr\")\noutput_unit=UnitText(\"us\")\nnumeric_unit=UnitText(\"s\")",
+    "sources": [
+      "pldt/shared_inputs.json#US01"
+    ]
+  },
+  {
+    "id": "US02",
+    "expression": "parse_to_epoch('2024-05-07T15:30:01.123456',unit=output_unit,input_unit=numeric_unit)",
+    "setup": "output_unit=np.str_(\"us\")\nnumeric_unit=np.str_(\"s\")",
+    "sources": [
+      "pldt/shared_inputs.json#US02"
+    ]
+  },
+  {
+    "id": "U01",
+    "expression": "to_unix_ms(utc)",
+    "setup": ""
+  },
+  {
+    "id": "U02",
+    "expression": "to_unix_ms(fixed)",
+    "setup": ""
+  },
+  {
+    "id": "U03",
+    "expression": "to_unix_ms(regional)",
+    "setup": ""
+  },
+  {
+    "id": "U04",
+    "expression": "to_unix_ms(pydt)",
+    "setup": ""
+  },
+  {
+    "id": "U05",
+    "expression": "to_unix_ms(child)",
+    "setup": ""
+  },
+  {
+    "id": "U06",
+    "expression": "to_unix_ms(outside)",
+    "setup": "",
+    "error": "OverflowError"
+  },
+  {
+    "id": "M01",
+    "expression": "from_unix_ms(0)",
+    "setup": ""
+  },
+  {
+    "id": "M02",
+    "expression": "from_unix_ms(-1)",
+    "setup": ""
+  },
+  {
+    "id": "M03",
+    "expression": "from_unix_ms(1715095801123)",
+    "setup": ""
+  },
+  {
+    "id": "M04",
+    "expression": "from_unix_ms(subint)",
+    "setup": ""
+  },
+  {
+    "id": "M05",
+    "expression": "from_unix_ms(253402300800000)",
+    "setup": "",
+    "error": "OverflowError"
+  },
+  {
+    "id": "M06",
+    "expression": "from_unix_ms(-62135596800001)",
+    "setup": "",
+    "error": "OverflowError"
+  },
+  {
+    "id": "M07",
+    "expression": "from_unix_ms(-62135596800000)",
+    "setup": ""
+  },
+  {
+    "id": "M08",
+    "expression": "from_unix_ms(253402300799999)",
+    "setup": ""
+  },
+  {
+    "id": "I01",
+    "expression": "parse_to_integer('1')",
+    "setup": ""
+  },
+  {
+    "id": "I02",
+    "expression": "parse_to_integer('12')",
+    "setup": ""
+  },
+  {
+    "id": "I03",
+    "expression": "parse_to_integer('123')",
+    "setup": ""
+  },
+  {
+    "id": "I04",
+    "expression": "parse_to_integer('1234')",
+    "setup": ""
+  },
+  {
+    "id": "I05",
+    "expression": "parse_to_integer('12345')",
+    "setup": ""
+  },
+  {
+    "id": "I06",
+    "expression": "parse_to_integer('123456')",
+    "setup": ""
+  },
+  {
+    "id": "I07",
+    "expression": "parse_to_integer('1234567')",
+    "setup": ""
+  },
+  {
+    "id": "I08",
+    "expression": "parse_to_integer('12345678')",
+    "setup": ""
+  },
+  {
+    "id": "I09",
+    "expression": "parse_to_integer('123456789')",
+    "setup": ""
+  },
+  {
+    "id": "I10",
+    "expression": "parse_to_integer('1234567890')",
+    "setup": ""
+  },
+  {
+    "id": "I11",
+    "expression": "parse_to_integer('12345678901')",
+    "setup": ""
+  },
+  {
+    "id": "I12",
+    "expression": "parse_to_integer('123456789012')",
+    "setup": ""
+  },
+  {
+    "id": "I13",
+    "expression": "parse_to_integer('1234567890123')",
+    "setup": ""
+  },
+  {
+    "id": "I14",
+    "expression": "parse_to_integer('12345678901234')",
+    "setup": ""
+  },
+  {
+    "id": "I15",
+    "expression": "parse_to_integer('123456789012345')",
+    "setup": ""
+  },
+  {
+    "id": "I16",
+    "expression": "parse_to_integer('1234567890123456')",
+    "setup": ""
+  },
+  {
+    "id": "I17",
+    "expression": "parse_to_integer('12345678901234567')",
+    "setup": ""
+  },
+  {
+    "id": "I18",
+    "expression": "parse_to_integer('123456789012345678')",
+    "setup": ""
+  },
+  {
+    "id": "I19",
+    "expression": "parse_to_integer('-170141183460469231731687303715884105728')",
+    "setup": ""
+  },
+  {
+    "id": "I20",
+    "expression": "parse_to_integer('quantity -123 items', strict=False)",
+    "setup": ""
+  },
+  {
+    "id": "I21",
+    "expression": "parse_to_integer('1,234,567', allow_grouping=True)",
+    "setup": ""
+  },
+  {
+    "id": "F01",
+    "expression": "parse_to_float('12.5')",
+    "setup": ""
+  },
+  {
+    "id": "F02",
+    "expression": "parse_to_float('12,5')",
+    "setup": ""
+  },
+  {
+    "id": "F03",
+    "expression": "parse_to_float('1.2345678901234567890123456789e-82')",
+    "setup": ""
+  },
+  {
+    "id": "F04",
+    "expression": "parse_to_float('price -12,50 EUR', strict=False)",
+    "setup": ""
+  },
+  {
+    "id": "F05",
+    "expression": "parse_to_float('1.234,56', allow_grouping=True)",
+    "setup": ""
+  },
+  {
+    "id": "F06",
+    "expression": "parse_to_float('-0.0')",
+    "setup": ""
+  },
+  {
+    "id": "K01",
+    "expression": "Configs(False, True)",
+    "setup": ""
+  },
+  {
+    "id": "K02",
+    "expression": "Configs(yearfirst=False, dayfirst=True)",
+    "setup": ""
+  },
+  {
+    "id": "K03",
+    "expression": "Configs.__new__(Configs, False, True)",
+    "setup": ""
+  },
+  {
+    "id": "K04",
+    "expression": "cfg.__init__(False, True)",
+    "setup": ""
+  },
+  {
+    "id": "K05",
+    "expression": "Configs.from_parserinfo(info)",
+    "setup": ""
+  },
+  {
+    "id": "K06",
+    "expression": "Configs.from_parserinfo(custom_info)",
+    "setup": ""
+  },
+  {
+    "id": "K07",
+    "expression": "(cfg.add_month(\"harvest\", 5), parse_str(\"7 harvest 2024\", cfg=cfg), cfg.del_month(\"harvest\"))",
+    "setup": ""
+  },
+  {
+    "id": "K08",
+    "expression": "parse_str(\"7 harvest 2024\", cfg=cfg)",
+    "setup": "cfg.add_month(\"harvest\", 5)"
+  },
+  {
+    "id": "K09",
+    "expression": "copy.copy(cfg)",
+    "setup": ""
+  },
+  {
+    "id": "K10",
+    "expression": "copy.deepcopy(cfg)",
+    "setup": ""
+  },
+  {
+    "id": "K11",
+    "expression": "pickle.loads(pickle.dumps(cfg))",
+    "setup": ""
+  },
+  {
+    "id": "P01",
+    "expression": "parse('15:30', default=1715095801)",
+    "setup": ""
+  },
+  {
+    "id": "P02",
+    "expression": "parse_str('15:30', default='2024-05-07')",
+    "setup": ""
+  },
+  {
+    "id": "P03",
+    "expression": "parse_str('15:30', default=day)",
+    "setup": ""
+  },
+  {
+    "id": "P04",
+    "expression": "parse_to_epoch(utc, unit='ns')",
+    "setup": ""
+  },
+  {
+    "id": "P05",
+    "expression": "parse_str('customtue 7 May 2024', cfg=cfg)",
+    "setup": "cfg.add_weekday(\"customtue\", 1)"
+  },
+  {
+    "id": "P06",
+    "expression": "parse_str('2024年5月7日')",
+    "setup": ""
+  },
+  {
+    "id": "P07",
+    "expression": "parse_str('7 août 2024')",
+    "setup": ""
+  },
+  {
+    "id": "P08",
+    "expression": "parse_str('7 May 2024 🕐')",
+    "setup": ""
+  },
+  {
+    "id": "P09",
+    "expression": "parse(text_child)",
+    "setup": ""
+  },
+  {
+    "id": "P10",
+    "expression": "parse_to_epoch(dt, unit='invalid')",
+    "setup": "",
+    "error": "ValueError"
+  },
+  {
+    "id": "P11",
+    "expression": "parse_to_epoch(dt, input_unit='invalid')",
+    "setup": "",
+    "error": "ValueError"
+  },
+  {
+    "id": "P12",
+    "expression": "parse_to_epoch(child, unit='ns')",
+    "setup": ""
+  },
+  {
+    "id": "P13",
+    "expression": "parse_to_epoch(nano, unit='ns')",
+    "setup": ""
+  },
+  {
+    "id": "P14",
+    "expression": "parse('2024-05-07T15:30:01.123456')",
+    "setup": ""
+  },
+  {
+    "id": "P15",
+    "expression": "parse('7 May 2024 15:30 America/New_York', cfg=cfg, ignoretz=False)",
+    "setup": ""
+  }
+]

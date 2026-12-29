@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 def test_repeated_day_with_varying_clocks_and_target_dates(unit):

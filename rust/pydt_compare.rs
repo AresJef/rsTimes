@@ -36,7 +36,7 @@ fn fold_dependent(value: &Bound<'_, PyAny>, original: i128, aware: bool) -> PyRe
     let timestamp = crate::interop::is_timestamp(value)?;
     let stored = value.cast::<PyDateTime>()?;
     if (!timestamp || !matches!(stored.get_year(), 1970 | 1972))
-        && let Some(answer) = crate::pydt::standard_fold_dependent(stored)?
+        && let Some(answer) = crate::host_zone::standard_fold_dependent(stored)?
     {
         return Ok(answer);
     }
@@ -115,10 +115,33 @@ fn foreign_compare(
     }))
 }
 
+/// Guard both PyErr::fetch (which can resume a PyO3 panic) and error decoration.
+#[cold]
+fn comparison_guard(
+    _py: Python<'_>,
+    call: impl FnOnce() -> *mut ffi::PyObject,
+) -> *mut ffi::PyObject {
+    match catch_unwind(AssertUnwindSafe(call)) {
+        Ok(result) => result,
+        Err(payload) => {
+            // Dropping a foreign panic payload can itself unwind.
+            std::mem::forget(payload);
+            // SAFETY: CPython keeps this thread attached through the slot return.
+            unsafe {
+                ffi::PyErr_SetString(
+                    ffi::PyExc_RuntimeError,
+                    c"Rust panic while comparing Pydt".as_ptr(),
+                )
+            };
+            std::ptr::null_mut()
+        }
+    }
+}
+
 /// Keep callback handling off the ordinary datetime comparison stack.
 ///
 /// # Safety
-/// CPython supplies live operands and a real datetime receiver under the GIL.
+/// CPython supplies live operands and a real datetime receiver on an attached thread.
 /// Returns a new reference, or null with an active Python exception.
 #[cold]
 #[inline(never)]
@@ -129,63 +152,61 @@ unsafe fn compare_foreign(
     standard: ffi::richcmpfunc,
 ) -> *mut ffi::PyObject {
     let py = unsafe { Python::assume_attached() };
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
-        let left_bound = unsafe { Borrowed::from_ptr(py, left) };
-        let right_bound = unsafe { Borrowed::from_ptr(py, right) };
-        if crate::interop::is_timestamp(&right_bound)? {
-            // pandas' own comparator handles ordinary real years and nanos
-            // directly, including reflected user comparisons. Its wide-year
-            // datetime carrier needs the explicit integer path below instead.
-            if let Some(slot) = unsafe { comparison_slot(ffi::Py_TYPE(right)) } {
-                let standard_timestamp = crate::interop::timestamp_comparison(py)
-                    .is_some_and(|access| std::ptr::fn_addr_eq(slot, access.comparator));
-                if !standard_timestamp {
-                    // A custom result owns the decision. NotImplemented only
-                    // declines that hook; our true-value comparison is still
-                    // applicable and must not ask Python to invoke it again.
-                    let answer = unsafe { slot(right, left, swapped(operation)) };
-                    if answer.is_null() {
-                        return Err(crate::error_context::fetch(py));
+    comparison_guard(py, || {
+        let outcome = (|| -> PyResult<_> {
+            let left_bound = unsafe { Borrowed::from_ptr(py, left) };
+            let right_bound = unsafe { Borrowed::from_ptr(py, right) };
+            if crate::interop::is_timestamp(&right_bound)? {
+                // pandas' own comparator handles ordinary real years and nanos
+                // directly, including reflected user comparisons. Its wide-year
+                // datetime carrier needs the explicit integer path below instead.
+                if let Some(slot) = unsafe { comparison_slot(ffi::Py_TYPE(right)) } {
+                    let standard_timestamp = crate::interop::timestamp_comparison(py)
+                        .is_some_and(|access| std::ptr::fn_addr_eq(slot, access.comparator));
+                    if !standard_timestamp {
+                        // A custom result owns the decision. NotImplemented only
+                        // declines that hook; our true-value comparison is still
+                        // applicable and must not ask Python to invoke it again.
+                        let answer = unsafe { slot(right, left, swapped(operation)) };
+                        if answer.is_null() {
+                            return Err(crate::error_context::fetch(py));
+                        }
+                        if answer != unsafe { ffi::Py_NotImplemented() } {
+                            return Ok(answer);
+                        }
+                        unsafe { ffi::Py_DECREF(answer) };
                     }
-                    if answer != unsafe { ffi::Py_NotImplemented() } {
-                        return Ok(answer);
-                    }
-                    unsafe { ffi::Py_DECREF(answer) };
                 }
             }
+            if let Some(answer) = foreign_compare(&left_bound, &right_bound, operation)? {
+                return Ok(PyBool::new(py, answer).to_owned().into_ptr());
+            }
+            // SAFETY: the original datetime slot accepts this live datetime receiver.
+            let answer = unsafe { standard(left, right, operation) };
+            if answer.is_null() {
+                Err(crate::error_context::fetch(py))
+            } else {
+                Ok(answer)
+            }
+        })();
+        match outcome {
+            Ok(value) => value,
+            Err(error) => {
+                let left = unsafe { Borrowed::from_ptr(py, left) };
+                let right = unsafe { Borrowed::from_ptr(py, right) };
+                let entry = match operation {
+                    ffi::Py_LT => "Pydt.__lt__",
+                    ffi::Py_LE => "Pydt.__le__",
+                    ffi::Py_EQ => "Pydt.__eq__",
+                    ffi::Py_NE => "Pydt.__ne__",
+                    ffi::Py_GT => "Pydt.__gt__",
+                    _ => "Pydt.__ge__",
+                };
+                crate::error_context::binary(py, error, entry, &left, &right).restore(py);
+                std::ptr::null_mut()
+            }
         }
-        if let Some(answer) = foreign_compare(&left_bound, &right_bound, operation)? {
-            return Ok(PyBool::new(py, answer).to_owned().into_ptr());
-        }
-        // SAFETY: the original datetime slot accepts this live datetime receiver.
-        let answer = unsafe { standard(left, right, operation) };
-        if answer.is_null() {
-            Err(crate::error_context::fetch(py))
-        } else {
-            Ok(answer)
-        }
-    }));
-    match outcome {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            let left = unsafe { Borrowed::from_ptr(py, left) };
-            let right = unsafe { Borrowed::from_ptr(py, right) };
-            let entry = match operation {
-                ffi::Py_LT => "Pydt.__lt__",
-                ffi::Py_LE => "Pydt.__le__",
-                ffi::Py_EQ => "Pydt.__eq__",
-                ffi::Py_NE => "Pydt.__ne__",
-                ffi::Py_GT => "Pydt.__gt__",
-                _ => "Pydt.__ge__",
-            };
-            crate::error_context::binary(py, error, entry, &left, &right).restore(py);
-            std::ptr::null_mut()
-        }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while comparing Pydt").restore(py);
-            std::ptr::null_mut()
-        }
-    }
+    })
 }
 
 /// Order the ten public datetime field bytes with two native integer loads.
@@ -244,18 +265,21 @@ unsafe fn same_zone_compare(
 #[cold]
 #[inline(never)]
 unsafe fn comparison_failed(operation: i32, location: &str) -> *mut ffi::PyObject {
+    // SAFETY: the failing slot is still executing on its attached thread.
     let py = unsafe { Python::assume_attached() };
-    let error = crate::error_context::fetch(py);
-    let entry = match operation {
-        ffi::Py_LT => "Pydt.__lt__",
-        ffi::Py_LE => "Pydt.__le__",
-        ffi::Py_EQ => "Pydt.__eq__",
-        ffi::Py_NE => "Pydt.__ne__",
-        ffi::Py_GT => "Pydt.__gt__",
-        _ => "Pydt.__ge__",
-    };
-    crate::error_context::location(py, error, entry, location).restore(py);
-    std::ptr::null_mut()
+    comparison_guard(py, || {
+        let error = crate::error_context::fetch(py);
+        let entry = match operation {
+            ffi::Py_LT => "Pydt.__lt__",
+            ffi::Py_LE => "Pydt.__le__",
+            ffi::Py_EQ => "Pydt.__eq__",
+            ffi::Py_NE => "Pydt.__ne__",
+            ffi::Py_GT => "Pydt.__gt__",
+            _ => "Pydt.__ge__",
+        };
+        crate::error_context::location(py, error, entry, location).restore(py);
+        std::ptr::null_mut()
+    })
 }
 
 /// Preserve standard successful comparisons without entering the error helper.
@@ -495,6 +519,8 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let _ = SUBTRACT
         .set(unsafe { std::mem::transmute::<*mut std::ffi::c_void, ffi::binaryfunc>(subtraction) });
     let mut slots = [
+        crate::pydt::slots::methods(),
+        crate::pydt::slots::properties(),
         ffi::PyType_Slot {
             slot: ffi::Py_tp_richcompare,
             pfunc: compare as *mut std::ffi::c_void,
@@ -512,7 +538,8 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
         name: c"rstimes._native._PydtBase".as_ptr(),
         basicsize: 0,
         itemsize: 0,
-        flags: (ffi::Py_TPFLAGS_DEFAULT | ffi::Py_TPFLAGS_BASETYPE) as u32,
+        flags: (ffi::Py_TPFLAGS_DEFAULT | ffi::Py_TPFLAGS_BASETYPE | ffi::Py_TPFLAGS_IMMUTABLETYPE)
+            as u32,
         slots: slots.as_mut_ptr(),
     };
     let bases = PyTuple::new(py, [datetime])?;
@@ -526,4 +553,19 @@ pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
     };
     module.add("_PydtBase", class)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comparison_guard_translates_unwind_on_attached_thread() {
+        Python::initialize();
+        Python::attach(|py| {
+            let result = comparison_guard(py, || std::panic::resume_unwind(Box::new("slot error")));
+            assert!(result.is_null());
+            assert!(PyErr::fetch(py).is_instance_of::<pyo3::exceptions::PyRuntimeError>(py));
+        });
+    }
 }

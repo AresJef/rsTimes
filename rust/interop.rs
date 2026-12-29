@@ -12,40 +12,55 @@ use pyo3::types::{
     PyTimeAccess, PyTuple, PyType, PyTzInfoAccess,
 };
 
-#[inline]
-fn datetime_api(py: Python<'_>) -> PyResult<&ffi::PyDateTime_CAPI> {
+#[inline(always)]
+pub(crate) fn datetime_api(py: Python<'_>) -> PyResult<&ffi::PyDateTime_CAPI> {
     // SAFETY: the imported capsule owns the table for this interpreter.
     unsafe { ffi::PyDateTimeAPI().as_ref() }.ok_or_else(|| crate::error_context::fetch(py))
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn datetime_type_ptr(py: Python<'_>) -> PyResult<*mut ffi::PyTypeObject> {
     Ok(datetime_api(py)?.DateTimeType)
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn new_datetime_with_fold<'py>(
     py: Python<'py>,
     fields: [i32; 7],
     tz: Option<&Bound<'py, PyAny>>,
     fold: i32,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let api = datetime_api(py)?;
     // SAFETY: the builtin class has exactly the layout initialized by the SDK.
-    unsafe { allocate_datetime(py, fields, tz, fold, datetime_type_ptr(py)?) }
+    unsafe { allocate_with_api(py, api, fields, tz, fold, api.DateTimeType) }
 }
 
 /// # Safety
 /// The class must be datetime or the registered ordinary Pydt type with no
 /// additional native payload requiring a subclass-specific constructor.
-#[inline]
+#[inline(always)]
 pub(crate) unsafe fn allocate_datetime<'py>(
     py: Python<'py>,
+    fields: [i32; 7],
+    tz: Option<&Bound<'py, PyAny>>,
+    fold: i32,
+    class: *mut ffi::PyTypeObject,
+) -> PyResult<Bound<'py, PyAny>> {
+    // SAFETY: the caller proves the layout for the current interpreter.
+    unsafe { allocate_with_api(py, datetime_api(py)?, fields, tz, fold, class) }
+}
+
+/// # Safety
+/// The class must have the SDK datetime layout required by allocate_datetime.
+#[inline(always)]
+unsafe fn allocate_with_api<'py>(
+    py: Python<'py>,
+    api: &ffi::PyDateTime_CAPI,
     [year, month, day, hour, minute, second, us]: [i32; 7],
     tz: Option<&Bound<'py, PyAny>>,
     fold: i32,
     class: *mut ffi::PyTypeObject,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let api = datetime_api(py)?;
     // SAFETY: the caller proves the layout. The checked constructor retains
     // the live timezone and returns a new reference or a Python exception.
     unsafe {
@@ -239,9 +254,9 @@ pub(crate) fn _configure_optional(
     timestamp_replace_needs_tail: bool,
 ) -> PyResult<()> {
     prepare_pandas_types(py, timestamp, duration, nat, timestamp_replace_needs_tail)?;
-    if !series.is_none() && POLARS.get(py).is_none() {
-        let series = series.cast::<PyType>()?.clone().unbind();
-        let _ = POLARS.set(py, PolarsCapabilities { series });
+    if !series.is_none() {
+        series.cast::<PyType>()?;
+        polars_series(py);
     }
     Ok(())
 }
@@ -262,7 +277,7 @@ pub(crate) fn loaded_module<'py>(
 /// Borrow the actual Series type once the already-loaded package exposes it.
 pub(crate) fn polars_series(py: Python<'_>) -> Option<&Bound<'_, PyType>> {
     if POLARS.get(py).is_none()
-        && let Some(module) = loaded_module(py, pyo3::intern!(py, "polars"))
+        && let Some(module) = loaded_module(py, pyo3::intern!(py, "polars.series.series"))
         && let Ok(Some(series)) = module.dict().get_item("Series")
         && let Ok(series) = series.cast_into::<PyType>()
     {
@@ -340,7 +355,7 @@ fn prepare_pandas_types(
     // The actual compiled callable class is shared by pandas' two public
     // methods. Python replacements remain external callbacks even when
     // installed before this adapter is initialized; no name-based gate.
-    // SAFETY: the owned callable is live under the GIL; this only checks
+    // SAFETY: the attached thread retains the callable; this only checks
     // its public CPython type and never assumes a Cython object layout.
     let standard_replace = (!unsafe { ffi::PyFunction_Check(replace.as_ptr()) != 0 }
         && replace.get_type().is(as_unit.get_type()))
@@ -550,7 +565,7 @@ pub(crate) fn datetime_operation_ticks(
             timestamp_ticks(value.as_any())?.nanos.rem_euclid(1000),
         )
     } else {
-        (crate::pydt::parts(value), 0)
+        (datetime_parts(value), 0)
     };
     let [year, month, day, hour, minute, second, microsecond] = fields;
     let days = crate::calendar::ordinal(year, month, day) - 719_163;
@@ -561,7 +576,7 @@ pub(crate) fn datetime_operation_ticks(
     if wall_clock {
         return Ok((local, false));
     }
-    match crate::epoch::offset_us(&crate::pydt::utc_offset(value)?)? {
+    match crate::epoch::offset_us(&crate::host_zone::utc_offset(value)?)? {
         Some(offset) => Ok((local - i128::from(offset) * 1000, true)),
         None => Ok((local, false)),
     }
@@ -845,22 +860,9 @@ pub(crate) fn builtin_span<'py>(
     delta: &crate::delta::Delta,
     start: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyDelta>>> {
-    let (input, datetime) = if start.is_exact_instance_of::<PyDateTime>() {
-        let dt = start.cast::<PyDateTime>()?;
-        (
-            [
-                i64::from(dt.get_year()),
-                i64::from(dt.get_month()),
-                i64::from(dt.get_day()),
-                i64::from(dt.get_hour()),
-                i64::from(dt.get_minute()),
-                i64::from(dt.get_second()),
-                i64::from(dt.get_microsecond()),
-            ],
-            true,
-        )
-    } else if start.is_exact_instance_of::<PyDate>() {
-        let date = start.cast::<PyDate>()?;
+    let (input, datetime) = if let Ok(dt) = start.cast_exact::<PyDateTime>() {
+        (datetime_parts(dt), true)
+    } else if let Ok(date) = start.cast_exact::<PyDate>() {
         (
             [
                 i64::from(date.get_year()),
@@ -952,103 +954,72 @@ pub(crate) fn apply_datetime<'py>(
     {
         return Ok(Some(other.clone()));
     }
-    apply_datetime_fields(&delta.native_value(), false, other, dt, sign)
-}
-
-/// Apply an already captured Delta value through the same checked date kernel.
-///
-/// # Preconditions
-/// fields is the immutable canonical snapshot; empty is its derived truth flag.
-/// # Errors
-/// Preserves all original arithmetic, subtype and constructor errors.
-#[inline(always)]
-pub(crate) fn apply_datetime_fields<'py>(
-    fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
-    dt: &Bound<'py, PyDateTime>,
-    sign: i64,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    // The public vector call preserves the same keyword order and callbacks,
-    // while avoiding a temporary keyword dictionary for datetime subclasses.
+    let fields = delta.native_value();
     if other.is_exact_instance_of::<PyDateTime>() {
-        apply_datetime_fields_impl::<true>(fields, empty, other, dt, sign, None, None)
-    } else {
-        apply_datetime_fields_impl::<false>(fields, empty, other, dt, sign, None, None)
+        return apply_builtin_datetime_fields(datetime_api(other.py())?, &fields, dt, sign)
+            .map(Some);
     }
+    let prepared = crate::calendar::PreparedDelta::new(fields, sign)
+        .map_err(crate::error_context::overflow)?;
+    apply_general_datetime(&prepared, other, dt).map(Some)
 }
 
-/// Apply a batch item whose exact builtin datetime type was already proved.
-/// # Preconditions
-/// other and dt refer to the same exact builtin datetime, checked by the batch.
-/// # Errors
-/// Preserves the shared calendar, bounds and builtin allocation errors.
+/// Validate only the completed civil result. Calendar days may bring an
+/// intermediate year outside datetime's range back into that range.
+fn final_year(year: i64) -> PyResult<i32> {
+    if !(1..=9999).contains(&year) {
+        return Err(crate::error_context::overflow(
+            "result is outside years 1 through 9999",
+        ));
+    }
+    Ok(year as i32)
+}
+
 #[inline(always)]
-pub(crate) fn apply_builtin_datetime_fields<'py>(
+fn date_result(
     fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
-    dt: &Bound<'py, PyDateTime>,
+    date: &Bound<'_, PyDate>,
     sign: i64,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    apply_datetime_fields_impl::<true>(fields, empty, other, dt, sign, None, None)
+) -> PyResult<([i64; 3], bool)> {
+    let input = (
+        i128::from(date.get_year()),
+        date.get_month(),
+        date.get_day(),
+    );
+    let result = crate::civil::apply_midnight(fields, input, sign)
+        .map_err(crate::error_context::overflow)?;
+    let year = i64::try_from(result.0)
+        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
+    Ok((
+        [year, i64::from(result.1), i64::from(result.2)],
+        result == input,
+    ))
 }
 
-/// Apply a proven builtin datetime with the immutable batch's prepared clock.
-/// # Errors
-/// Preserves the same checked calendar, bounds and builtin allocation errors.
+/// Apply a single exact date using the same SDK table that proved its type.
 #[inline(always)]
-pub(crate) fn apply_builtin_datetime_batch<'py>(
+pub(crate) fn apply_builtin_date_fields<'py>(
+    api: &ffi::PyDateTime_CAPI,
     fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
-    dt: &Bound<'py, PyDateTime>,
+    date: &Bound<'py, PyDate>,
     sign: i64,
-    hours: Option<i64>,
-    relative_date: Option<crate::civil::RelativeDateMove>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    apply_datetime_fields_impl::<true>(fields, empty, other, dt, sign, hours, relative_date)
+) -> PyResult<Bound<'py, PyAny>> {
+    let (result, unchanged) = date_result(fields, date, sign)?;
+    if unchanged {
+        return Ok(date.clone().into_any());
+    }
+    let year = final_year(result[0])?;
+    // SAFETY: the current interpreter's SDK owns the ready builtin date type.
+    // The checked constructor returns a new reference or sets an exception.
+    unsafe {
+        let ptr = (api.Date_FromDate)(year, result[1] as i32, result[2] as i32, api.DateType);
+        Bound::from_owned_ptr_or_err(date.py(), ptr)
+    }
 }
 
-/// Apply prepared datetime fields using public keyword vectorcall for subtypes.
-/// # Errors
-/// Preserves date, custom constructor and allocation failures.
-pub(crate) fn apply_datetime_fields_vector<'py>(
-    fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
-    dt: &Bound<'py, PyDateTime>,
-    sign: i64,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    apply_datetime_fields_impl::<false>(fields, empty, other, dt, sign, None, None)
-}
-
-/// Run the same checked calendar work with a fixed constructor calling convention.
-/// # Errors
-/// Preserves normalization, boundaries and custom constructor exception handling.
 #[inline(always)]
-fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
-    fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
-    dt: &Bound<'py, PyDateTime>,
-    sign: i64,
-    hours: Option<i64>,
-    relative_date: Option<crate::civil::RelativeDateMove>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let py = other.py();
-    if !BUILTIN && dt.get_year() == 1 {
-        reject_nat(other, "Delta date arithmetic", "other")?;
-    }
-    if empty {
-        return Ok(Some(other.clone()));
-    }
-    // A real Timestamp retains its complete ns coordinate until its own public
-    // replacement method. Other datetime subclasses use the us target below.
-    if !BUILTIN && is_timestamp(other)? {
-        return apply_timestamp(fields, other, dt, sign).map(Some);
-    }
-    let parts = [
+pub(crate) fn datetime_parts(dt: &Bound<'_, PyDateTime>) -> [i64; 7] {
+    [
         i64::from(dt.get_year()),
         i64::from(dt.get_month()),
         i64::from(dt.get_day()),
@@ -1056,39 +1027,93 @@ fn apply_datetime_fields_impl<'py, const BUILTIN: bool>(
         i64::from(dt.get_minute()),
         i64::from(dt.get_second()),
         i64::from(dt.get_microsecond()),
-    ];
-    // Finish calendar work before any Python constructor callback.
-    let (result, unchanged) = match (hours, relative_date) {
-        (Some(hours), Some(movement)) => {
-            crate::calendar::apply_prepared_relative_hours(fields, parts, hours, movement)
-        }
-        (Some(hours), None) => crate::calendar::apply_hours(fields, parts, sign, true, hours),
-        (None, _) => crate::calendar::apply(fields, parts, sign, true),
-    }
-    .map_err(crate::error_context::overflow)?;
+    ]
+}
+
+#[inline(always)]
+fn finish_builtin_datetime<'py>(
+    api: &ffi::PyDateTime_CAPI,
+    dt: &Bound<'py, PyDateTime>,
+    (result, unchanged): ([i64; 7], bool),
+) -> PyResult<Bound<'py, PyAny>> {
     if unchanged {
-        return Ok(Some(other.clone()));
+        return Ok(dt.clone().into_any());
     }
     let [year, month, day, hour, minute, second, microsecond] = result;
-    if BUILTIN || other.is_exact_instance_of::<PyDateTime>() {
-        let year = i32::try_from(year).map_err(|_| {
-            crate::error_context::overflow("integer overflow in Delta date arithmetic")
-        })?;
-        return new_datetime_with_fold(
-            py,
-            [
-                year,
-                month as i32,
-                day as i32,
-                hour as i32,
-                minute as i32,
-                second as i32,
-                microsecond as i32,
-            ],
-            dt.get_tzinfo().as_ref().map(Bound::as_any),
+    let year = final_year(year)?;
+    let fields = [
+        year,
+        month as i32,
+        day as i32,
+        hour as i32,
+        minute as i32,
+        second as i32,
+        microsecond as i32,
+    ];
+    // SAFETY: dt remains live through construction. The SDK borrows its
+    // timezone (or None) and retains it in the new exact builtin datetime.
+    unsafe {
+        let tz = Borrowed::from_ptr(dt.py(), ffi::PyDateTime_DATE_GET_TZINFO(dt.as_ptr()));
+        allocate_with_api(
+            dt.py(),
+            api,
+            fields,
+            Some(&tz),
             i32::from(dt.get_fold()),
+            api.DateTimeType,
         )
-        .map(Some);
+    }
+}
+
+/// Apply a single exact datetime using the same SDK table that proved its type.
+#[inline(always)]
+pub(crate) fn apply_builtin_datetime_fields<'py>(
+    api: &ffi::PyDateTime_CAPI,
+    fields: &crate::delta::value::DeltaValue,
+    dt: &Bound<'py, PyDateTime>,
+    sign: i64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let result = crate::calendar::apply_datetime(fields, datetime_parts(dt), sign)
+        .map_err(crate::error_context::overflow)?;
+    finish_builtin_datetime(api, dt, result)
+}
+
+/// Use the same exact builtin exit with the batch's already classified operand.
+#[inline(always)]
+pub(crate) fn apply_prepared_datetime<'py>(
+    api: &ffi::PyDateTime_CAPI,
+    prepared: &crate::calendar::PreparedDelta,
+    dt: &Bound<'py, PyDateTime>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let result = prepared
+        .apply(datetime_parts(dt))
+        .map_err(crate::error_context::overflow)?;
+    finish_builtin_datetime(api, dt, result)
+}
+
+/// Keep real Timestamp precision and subclass constructor callbacks intact.
+pub(crate) fn apply_general_datetime<'py>(
+    prepared: &crate::calendar::PreparedDelta,
+    other: &Bound<'py, PyAny>,
+    dt: &Bound<'py, PyDateTime>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if dt.get_year() == 1 {
+        reject_nat(other, "Delta date arithmetic", "other")?;
+    }
+    if !prepared.value().is_nonzero() {
+        return Ok(other.clone());
+    }
+    if is_timestamp(other)? {
+        return apply_timestamp(prepared.value(), other, dt, prepared.sign());
+    }
+    let (result, unchanged) = prepared
+        .apply(datetime_parts(dt))
+        .map_err(crate::error_context::overflow)?;
+    if unchanged {
+        return Ok(other.clone());
+    }
+    if other.is_exact_instance_of::<PyDateTime>() {
+        return finish_builtin_datetime(datetime_api(other.py())?, dt, (result, unchanged));
     }
     finish_datetime_subclass(other, dt, result)
 }
@@ -1145,7 +1170,11 @@ fn finish_datetime_subclass<'py>(
     other: &Bound<'py, PyAny>,
     dt: &Bound<'py, PyDateTime>,
     result: [i64; 7],
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+) -> PyResult<Bound<'py, PyAny>> {
+    // A foreign constructor owns its year domain and any callback failure.
+    if crate::pydt::is_exact(other) {
+        final_year(result[0])?;
+    }
     let prepared = crate::pydt::delta_calendar_fields(dt, result)?;
     construct_subclass::<true>(
         other,
@@ -1289,56 +1318,22 @@ pub(crate) fn apply_date_only<'py>(
     if !delta.__bool__() {
         return Ok(Some(other.clone()));
     }
-    apply_date_only_fields(&delta.native_value(), false, other, date, sign)
-}
-
-/// Apply an already captured Delta value through the same checked date kernel.
-///
-/// # Preconditions
-/// fields is the immutable canonical snapshot; empty is its derived truth flag.
-/// # Errors
-/// Preserves all original arithmetic, subtype and constructor errors.
-#[inline]
-pub(crate) fn apply_date_only_fields<'py>(
-    fields: &crate::delta::value::DeltaValue,
-    empty: bool,
-    other: &Bound<'py, PyAny>,
-    date: &Bound<'py, PyDate>,
-    sign: i64,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    if empty {
-        return Ok(Some(other.clone()));
+    let fields = &delta.native_value();
+    if other.is_exact_instance_of::<PyDate>() {
+        return apply_builtin_date_fields(datetime_api(other.py())?, fields, date, sign).map(Some);
     }
-    let parts = [
-        i64::from(date.get_year()),
-        i64::from(date.get_month()),
-        i64::from(date.get_day()),
-        0,
-        0,
-        0,
-        0,
-    ];
-    let (result, unchanged) = crate::calendar::apply(fields, parts, sign, false)
-        .map_err(crate::error_context::overflow)?;
+    let (result, unchanged) = date_result(fields, date, sign)?;
     if unchanged {
         return Ok(Some(other.clone()));
     }
-    let year = i32::try_from(result[0])
-        .map_err(|_| crate::error_context::overflow("integer overflow in Delta date arithmetic"))?;
-    if other.is_exact_instance_of::<PyDate>() {
-        if let Some(api) = unsafe { ffi::PyDateTimeAPI().as_ref() } {
-            // SAFETY: the GIL is held and the SDK owns its ready date type. The
-            // checked calendar result supplies normalized month/day values; the
-            // public constructor checks Python's final bounds and owns its result.
-            let result = unsafe {
-                (api.Date_FromDate)(year, result[1] as i32, result[2] as i32, api.DateType)
-            };
-            return unsafe { Bound::from_owned_ptr_or_err(other.py(), result) }.map(Some);
-        }
-        return PyDate::new(other.py(), year, result[1] as u8, result[2] as u8)
-            .map(|value| Some(value.into_any()));
-    }
-    construct_subclass::<false>(other, None, result, None)
+    // Pass the full result to the actual date subclass constructor.
+    construct_subclass::<false>(
+        other,
+        None,
+        [result[0], result[1], result[2], 0, 0, 0, 0],
+        None,
+    )
+    .map(Some)
 }
 
 // Ordinary builtins do not need a keyword dictionary or Python callback.
@@ -1355,7 +1350,7 @@ fn construct_subclass<'py, const VECTOR: bool>(
     dt: Option<&Bound<'py, PyDateTime>>,
     result: [i64; 7],
     fold: Option<i32>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+) -> PyResult<Bound<'py, PyAny>> {
     let py = other.py();
     let [year, month, day, hour, minute, second, microsecond] = result;
     let keys = date_keys(py);
@@ -1408,7 +1403,7 @@ fn construct_subclass<'py, const VECTOR: bool>(
             .call((), Some(&kwargs))
             .map_err(crate::error_context::external)
     };
-    called.map(Some).map_err(crate::error_context::external)
+    called.map_err(crate::error_context::external)
 }
 
 static RELATIVEDELTA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -1498,7 +1493,7 @@ pub(crate) fn exact_relative_type(py: Python<'_>) -> Option<*mut ffi::PyTypeObje
 #[inline]
 pub(crate) fn exact_relative_fields(
     value: &Bound<'_, PyAny>,
-) -> PyResult<Option<crate::delta::RelativeFields>> {
+) -> PyResult<Option<crate::delta::value::DeltaValue>> {
     let py = value.py();
     if let Some(class) = exact_relative_type(py) {
         // SAFETY: Both type identities are live and owned while attached.
@@ -1543,11 +1538,10 @@ fn make_relative_keys(py: Python<'_>) -> [Py<PyString>; 16] {
 pub(crate) fn relative_fields_named(
     value: &Bound<'_, PyAny>,
     keys: &[Py<PyString>; 16],
-) -> PyResult<crate::delta::RelativeFields> {
+) -> PyResult<crate::delta::value::DeltaValue> {
     let py = value.py();
     check_relative_rules(value, keys[10].bind(py), keys[15].bind(py))?;
-    let names = std::array::from_fn(|index| keys[index].bind(py));
-    read_raw_relative_fields(value, names, keys[15].bind(py))
+    read_raw_relative_fields(value, keys)
 }
 
 /// Import actual source fields; unsupported weekday and leapdays rules are rejected.
@@ -1556,15 +1550,13 @@ pub(crate) fn relative_fields_named(
 /// Rejects a foreign type and propagates real field/numeric conversion failures.
 pub(crate) fn relativedelta_fields(
     value: &Bound<'_, PyAny>,
-) -> PyResult<crate::delta::RelativeFields> {
+) -> PyResult<crate::delta::value::DeltaValue> {
     if !is_relativedelta(value)? {
         if !dateutil_available(value.py())? {
             let error = pyo3::exceptions::PyImportError::new_err(
                 "dateutil integration requires python-dateutil; install rstimes[dateutil]",
             );
-            // ImportError otherwise displays its cached msg instead of the
-            // args completed by our existing public-entry error boundary.
-            error.value(value.py()).setattr("msg", value.py().None())?;
+            error.set_cause(value.py(), None);
             return Err(crate::error_context::own(error));
         }
         return Err(crate::error_context::type_error(
@@ -1581,7 +1573,7 @@ pub(crate) fn relativedelta_fields(
 #[inline]
 pub(crate) fn read_relative_fields(
     value: &Bound<'_, PyAny>,
-) -> PyResult<crate::delta::RelativeFields> {
+) -> PyResult<crate::delta::value::DeltaValue> {
     let py = value.py();
     // Cache names only. Every actual source field and live rule is still read
     // in the same order; no user value or callback result is cached.
@@ -1616,137 +1608,146 @@ fn check_relative_rules(
     Ok(())
 }
 
+/// dateutil uses booleans as stored integer fields. Keep that source
+/// convention local even when public Delta arguments reject booleans.
+fn relative_integer(item: &Bound<'_, PyAny>) -> PyResult<i64> {
+    if crate::py_ffi::is_bool(item) {
+        return crate::numeric::converted_integer(item);
+    }
+    crate::delta::index_integer(item)
+}
+
 /// Read a source snapshot, adapting absolute meaning before normalization.
 /// # Errors
 /// Preserves attribute access, checked conversion and unsupported-rule failures.
 #[inline(always)]
 fn read_raw_relative_fields(
     source: &Bound<'_, PyAny>,
-    names: [&Bound<'_, PyString>; 15],
-    leapdays: &Bound<'_, PyString>,
-) -> PyResult<crate::delta::RelativeFields> {
-    let mut fields = [0; 15];
+    keys: &[Py<PyString>; 16],
+) -> PyResult<crate::delta::value::DeltaValue> {
+    let py = source.py();
+    let mut relative = [0; 7];
     let mut fraction = crate::delta::FixedFractions::default();
-    let mut absolute_present = 0_u16;
-    for (index, name) in names.into_iter().enumerate() {
+    for (index, role) in [0, 2, 4, 5, 6, 7, 9].into_iter().enumerate() {
         let item = source
-            .getattr(name)
+            .getattr(keys[index].bind(py))
             .map_err(crate::error_context::external)?;
-        if index >= 7 && item.is_none() {
-            fields[index] = -1;
+        relative[index] = if crate::py_ffi::is_bool(&item) {
+            relative_integer(&item)?
+        } else {
+            crate::delta::relative_input(&item, role, &mut fraction)?
+        };
+    }
+    let mut absolute = [None; 8];
+    for (index, slot) in absolute.iter_mut().enumerate() {
+        let item = source
+            .getattr(keys[index + 7].bind(py))
+            .map_err(crate::error_context::external)?;
+        if item.is_none() {
             continue;
         }
-        if index == 10 {
+        if index == 3 {
             return Err(crate::error_context::value_error(
                 "weekday rules cannot be represented by Delta",
             ));
         }
-        if index >= 7 {
-            absolute_present |= 1 << index;
+        if index < 3 && !item.is_truthy().map_err(crate::error_context::external)? {
+            continue;
         }
-        fields[index] = if index < 7 {
-            crate::delta::relative_input(&item, [0, 2, 4, 5, 6, 7, 9][index], &mut fraction)?
-        } else if index <= 9 && !item.is_truthy().map_err(crate::error_context::external)? {
-            // dateutil explicitly uses a false date field as an absent selection.
-            0
-        } else if index == 9 && item.is_exact_instance_of::<PyFloat>() {
+        let number = if index == 2 && item.is_exact_instance_of::<PyFloat>() {
             let day = item.extract::<f64>()?;
             if day.is_finite() && day >= 31.0 {
                 31
             } else {
-                crate::delta::index_integer(&item)?
+                relative_integer(&item)?
             }
         } else {
-            crate::delta::index_integer(&item)?
+            relative_integer(&item)?
         };
+        if index >= 4 || number != 0 {
+            *slot = Some(number);
+        }
     }
-    // Later absolute clock conversions may have changed the source rules.
-    // This deliberate live check is separate from the once-read number fields.
-    check_relative_rules(source, names[10], leapdays)?;
-    crate::delta::normalize_relative_fields(
-        interpret_relative_absolute(fields, absolute_present)?,
-        fraction,
-    )
+    // Clock conversion callbacks can mutate both rules after their initial check.
+    check_relative_rules(source, keys[10].bind(py), keys[15].bind(py))?;
+    interpret_relative_absolute(&mut relative, &mut absolute)?;
+    crate::delta::normalize_relative_fields(relative, &absolute, fraction)
 }
 
-/// Resolve dateutil's absolute-and-relative date rules before compact storage.
-///
-/// This is a source adapter, not the public Delta constructor: dateutil treats
-/// absolute date zero as absent and applies relative years/months before its
-/// destination-month day clamp. Reject values that cannot retain that meaning.
-fn interpret_relative_absolute(mut fields: [i64; 15], present: u16) -> PyResult<[i64; 15]> {
+/// Fold dateutil's out-of-range selections only after all live callbacks.
+fn interpret_relative_absolute(
+    relative: &mut [i64; 7],
+    absolute: &mut [Option<i64>; 8],
+) -> PyResult<()> {
     let overflow = || crate::error_context::overflow("calendar combination overflow");
     let invalid = |name: &str, number: i64| {
         crate::error_context::value_error(format!(
             "{name}={number} cannot be represented with the same date meaning"
         ))
     };
-    let year_set = present & (1 << 7) != 0 && fields[7] != 0;
-    let folded_year = year_set && !(1..=9999).contains(&fields[7]);
-    if folded_year {
-        fields[7] = fields[7].checked_add(fields[0]).ok_or_else(overflow)?;
-        fields[0] = 0;
-    } else if !year_set {
-        fields[7] = -1;
+    let [years, months, ..] = relative;
+    let [year, month, day, ..] = absolute;
+    let folded = year.is_some_and(|n| !(1..=9999).contains(&n));
+    if let Some(y) = year
+        && folded
+    {
+        *y = y.checked_add(*years).ok_or_else(overflow)?;
+        *years = 0;
     }
-    if present & (1 << 8) != 0 && fields[8] != 0 {
-        if (folded_year && !(1..=9999).contains(&fields[7])) || !(1..=12).contains(&fields[8]) {
-            let mut month = fields[8];
-            if fields[1] != 0 {
-                month = month.checked_add(fields[1]).ok_or_else(overflow)?;
-                let carry = if month > 12 {
-                    month -= 12;
-                    1
-                } else if month < 1 {
-                    month += 12;
-                    -1
-                } else {
-                    0
-                };
-                let target = if folded_year {
-                    &mut fields[7]
-                } else {
-                    &mut fields[0]
-                };
-                *target = target.checked_add(carry).ok_or_else(overflow)?;
-            }
-            if !(1..=12).contains(&month) {
-                return Err(invalid("month", month));
-            }
-            fields[8] = month;
-            fields[1] = 0;
+    if let Some(m) = month
+        && (year.is_some_and(|n| !(1..=9999).contains(&n)) || !(1..=12).contains(m))
+    {
+        if *months != 0 {
+            *m = m.checked_add(*months).ok_or_else(overflow)?;
+            let carry = if *m > 12 {
+                *m -= 12;
+                1
+            } else if *m < 1 {
+                *m += 12;
+                -1
+            } else {
+                0
+            };
+            let target = match year {
+                Some(y) if folded => y,
+                _ => &mut *years,
+            };
+            *target = target.checked_add(carry).ok_or_else(overflow)?;
         }
-    } else {
-        fields[8] = -1;
+        if !(1..=12).contains(m) {
+            return Err(invalid("month", *m));
+        }
+        *months = 0;
     }
-    if folded_year && !(1..=9999).contains(&fields[7]) {
-        // Without an absolute month, some starting months can still carry the
-        // temporary year back into range. Encode that same operation using a
-        // legal absolute year plus an exact relative year; do not clamp its
-        // result or change Delta's own constructor/calendar behavior.
-        if fields[8] == -1
-            && ((fields[7] == 0 && fields[1] > 0) || (fields[7] == 10000 && fields[1] < 0))
-        {
-            let anchor = fields[7].clamp(1, 9999);
-            fields[0] = fields[7] - anchor;
-            fields[7] = anchor;
+    if let Some(y) = year
+        && !(1..=9999).contains(y)
+    {
+        // A relative month may carry the temporary year back into range.
+        if month.is_none() && ((*y == 0 && *months > 0) || (*y == 10000 && *months < 0)) {
+            let anchor = (*y).clamp(1, 9999);
+            *years = *y - anchor;
+            *y = anchor;
         } else {
-            return Err(invalid("year", fields[7]));
+            return Err(invalid("year", *y));
         }
     }
-    if present & (1 << 9) != 0 && fields[9] != 0 {
-        if fields[9] < 1 {
-            return Err(invalid("day", fields[9]));
+    if let Some(d) = day {
+        if *d < 1 {
+            return Err(invalid("day", *d));
         }
-        fields[9] = fields[9].min(31);
-    } else {
-        fields[9] = -1;
+        *d = (*d).min(31);
     }
-    for (index, maximum) in [(11, 23), (12, 59), (13, 59), (14, 999_999)] {
-        if present & (1 << index) != 0 && !(0..=maximum).contains(&fields[index]) {
-            let name = ["hour", "minute", "second", "microsecond"][index - 11];
-            return Err(invalid(name, fields[index]));
+    for (number, (name, maximum)) in absolute[4..].iter().zip([
+        ("hour", 23),
+        ("minute", 59),
+        ("second", 59),
+        ("microsecond", 999_999),
+    ]) {
+        if let Some(n) = number
+            && !(0..=maximum).contains(n)
+        {
+            return Err(invalid(name, *n));
         }
     }
-    Ok(fields)
+    Ok(())
 }

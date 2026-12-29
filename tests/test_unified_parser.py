@@ -5,6 +5,9 @@ import pytest
 import rstimes
 from rstimes import Configs, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.core
+
+
 @pytest.mark.parametrize('entry', [parse_str, parse])
 @pytest.mark.parametrize('text', ['9999-W52-7','9999W527'])
 @pytest.mark.parametrize('isoformat',[True,False])
@@ -15,7 +18,7 @@ def test_computed_year_is_owned_by_target(entry,text,isoformat):
         return None
     assert entry(text,dtclass=target,isoformat=isoformat) is None
     assert (seen['year'],seen['month'],seen['day']) == (10000,1,2)
-    with pytest.raises(ValueError):
+    with pytest.raises(OverflowError):
         entry(text,isoformat=isoformat)
 
 @pytest.mark.parametrize('isoformat',[True,False])
@@ -102,3 +105,20 @@ def test_computed_year_below_one_is_not_clipped_or_an_absent_sentinel(short,year
     assert seen['year']==year
     expected=int(np.datetime64(f'{year:05d}-01-02','D').astype('int64'))*86400000000
     assert parse_to_epoch(short+'-01-02','us',default=date(1,1,1))==expected
+
+
+@pytest.mark.parametrize("entry", [parse_str, parse])
+def test_narrow_datetime_year_check_leaves_custom_target_in_control(entry):
+    received = []
+
+    class Target(datetime):
+        def __new__(cls, **fields):
+            received.append((fields["year"], fields["month"], fields["day"]))
+            return super().__new__(cls, 2000, 1, 1)
+
+    for options in ({}, {"dtclass": datetime}):
+        with pytest.raises(OverflowError):
+            entry("0000-01-01", **options)
+    assert entry("0000-01-01", dtclass=Target) == datetime(2000, 1, 1)
+    assert received == [(0, 1, 1)]
+    assert parse_to_epoch("0000-01-01", unit="s") == -62_167_219_200

@@ -32,7 +32,7 @@ impl Operand {
         !self.callbacks.is_empty()
     }
     fn plugin_column(&self) -> PyResult<PySeries> {
-        if self.data.scalar || !self.callbacks.is_empty() {
+        if self.data.physical.is_some() || self.data.scalar || !self.callbacks.is_empty() {
             return Err(crate::error_context::type_error(
                 "requires a concrete ordinary Delta collection",
             ));
@@ -44,7 +44,7 @@ impl Operand {
                     "requires nonmissing Delta values",
                 ));
             };
-            output.append_value(CanonicalRecord::pack_fields(fields.core17()));
+            output.append_value(CanonicalRecord::from(*fields).pack());
         }
         Ok(PySeries(output.finish().into_series()))
     }
@@ -68,10 +68,7 @@ impl Operand {
                 "requires one ordinary Delta snapshot",
             ));
         }
-        Ok(PyBytes::new(
-            py,
-            &CanonicalRecord::pack_fields(fields.core17()),
-        ))
+        Ok(PyBytes::new(py, &CanonicalRecord::from(*fields).pack()))
     }
 }
 fn prepare(
@@ -103,7 +100,7 @@ fn prepare(
                     value: Value,
                     scalar: bool|
      -> PyResult<()> {
-        let current = kind(&value);
+        let current = value.kind();
         if current != op::OPERAND_UNKNOWN {
             if selected != op::OPERAND_UNKNOWN && selected != current {
                 return Err(crate::error_context::type_error(
@@ -116,8 +113,10 @@ fn prepare(
             && let Some(name) =
                 temporal_operand::column_callback(item, &value, subtract, reflected, &bases)?
         {
+            super::finish::reserve_item(&mut callbacks)?;
             callbacks.push((row, item.clone().unbind(), name));
         }
+        super::finish::reserve_item(&mut values)?;
         values.push(value);
         Ok(())
     };
@@ -127,31 +126,37 @@ fn prepare(
         if !column
             && (data.is_none()
                 || data.is_instance_of::<pyo3::types::PyString>()
-                || data.is_instance_of::<pyo3::types::PyBytes>()
-                || data.is_instance_of::<pyo3::types::PyByteArray>())
+                || crate::numeric::is_binary_buffer(data))
         {
             return Ok(None);
         }
         if !column && !temporal_operand::has_row_protocol(data) {
             return Ok(None);
         }
+        let parameter = if named { "delta" } else { "other" };
         for (row, item) in data
             .try_iter()
             .map_err(crate::error_context::external)?
             .enumerate()
         {
-            let item = item
-                .map_err(crate::error_context::external)
-                .map_err(|e| crate::error_context::item(py, e, entry, "other", row, None, true))?;
-            let value=temporal_operand::read(&item,&mut unit).map_err(|e|crate::error_context::item(py,e,entry,"other",row,Some(&item),false))?.ok_or_else(||crate::error_context::item(py,crate::error_context::type_error("requires actual Delta, fixed-duration or date values; strings and numeric guesses are not operands"),entry,"other",row,Some(&item),false))?;
-            push(row, &item, value, false).map_err(|e| {
-                crate::error_context::item(py, e, entry, "other", row, Some(&item), false)
+            let item = item.map_err(crate::error_context::external).map_err(|e| {
+                crate::error_context::item(py, e, entry, parameter, row, None, true)
             })?;
+            let row_error = |error| {
+                crate::error_context::item(py, error, entry, parameter, row, Some(&item), false)
+            };
+            let value = temporal_operand::read(&item, &mut unit)
+                .map_err(row_error)?
+                .ok_or_else(|| row_error(crate::error_context::type_error(
+                    "requires actual Delta, fixed-duration or date values; strings and numeric guesses are not operands",
+                )))?;
+            push(row, &item, value, false).map_err(row_error)?;
         }
     }
     let selected = operand_kind(selected, scalar, subtract, named, &values)?;
     Ok(Some(Operand {
         data: Data {
+            physical: None,
             version: rstimes_polars::wire::VERSION,
             kind: selected,
             unit: unit.name().into(),
@@ -229,15 +234,15 @@ fn _pldt_operand_column(
         let missing = [Value::Missing(op::OPERAND_UNKNOWN)];
         let sample = &missing[..source.0.len().min(1)];
         let kind = operand_kind(op::OPERAND_UNKNOWN, false, subtract, named, sample)?;
-        let values = vec![missing[0]; source.0.len()];
         return Ok(Operand {
             data: Data {
+                physical: (!source.0.is_empty()).then_some(Physical::Null(source.0.len())),
                 version: rstimes_polars::wire::VERSION,
                 kind,
                 unit: Unit::Second.name().into(),
                 scalar: false,
                 domain: None,
-                values,
+                values: Vec::new(),
             },
             callbacks: Vec::new(),
         });
@@ -259,8 +264,13 @@ fn _pldt_operand_ticks(
     aware: bool,
     sentinel: bool,
 ) -> PyResult<Operand> {
+    let scale = if storage == "M" {
+        None
+    } else {
+        Some(temporal_operand::span_scale(code, multiplier)?)
+    };
     let unit = crate::date_input::scalar_unit(code)?;
-    let mut values = Vec::with_capacity(source.0.len());
+    let mut values = super::finish::column_buffer(source.0.len())?;
     let kind = if storage == "M" {
         op::OPERAND_DATE
     } else {
@@ -270,15 +280,18 @@ fn _pldt_operand_ticks(
         values.push(match value {
             None => Value::Missing(kind),
             Some(i64::MIN) if sentinel => Value::Missing(kind),
-            Some(value) if kind == op::OPERAND_DATE => Value::Date(
-                super::decode_numpy_ticks(value, code, multiplier)?.nanos,
-                aware,
-            ),
-            Some(value) => temporal_operand::span(value, code, multiplier)?,
+            Some(value) => match scale {
+                Some(scale) => temporal_operand::native_span(value, scale)?,
+                None => Value::Date(
+                    super::decode_numpy_ticks(value, code, multiplier)?.nanos,
+                    aware,
+                ),
+            },
         });
     }
     Ok(Operand {
         data: Data {
+            physical: None,
             version: rstimes_polars::wire::VERSION,
             kind,
             unit: unit.name().into(),
@@ -297,7 +310,7 @@ fn dynamic<'py>(
     py: Python<'py>,
     source: &Series,
     operand: &Operand,
-    subtract: bool,
+    (subtract, named): (bool, bool),
     entry: &str,
     carrier: &Bound<'py, PyAny>,
     reader: &Bound<'py, PyAny>,
@@ -315,7 +328,7 @@ fn dynamic<'py>(
         .map(|key| Zone::named(key.as_str()))
         .transpose()
         .map_err(crate::error_context::value_error)?;
-    let mut output = Vec::with_capacity(source.len());
+    let mut output = super::finish::column_buffer(source.len())?;
     let mut callbacks = operand.callbacks.iter().peekable();
     // Holding only immutable native inputs/owners across an actual external call
     // allows reentrancy; no mutable PyClass borrow or native cache lock survives it.
@@ -354,8 +367,11 @@ fn dynamic<'py>(
                     .map_err(super::eager_error)?;
             }
             let single = super::export(py, &single, carrier)?;
-            let returned = crate::protocol::call_special(object.bind(py), name, &single)
-                .map_err(|e| crate::error_context::item(py, e, entry, "other", row, None, true))?;
+            let parameter = if named { "delta" } else { "other" };
+            let returned =
+                crate::protocol::call_special(object.bind(py), name, &single).map_err(|e| {
+                    crate::error_context::item(py, e, entry, parameter, row, None, true)
+                })?;
             if returned.is(py.NotImplemented()) {
                 if *name != "__add__" {
                     return Err(crate::error_context::location(
@@ -364,7 +380,7 @@ fn dynamic<'py>(
                             "the actual reflected arithmetic callback returned NotImplemented",
                         ),
                         entry,
-                        &format!("other[{row}]"),
+                        &format!("{parameter}[{row}]"),
                     ));
                 }
             } else if crate::date_input::missing(&returned) {
@@ -381,14 +397,35 @@ fn dynamic<'py>(
                         )
                     })?
                     .borrow();
-                if prepared.data.kind != op::OPERAND_DATE
-                    || prepared.data.values.len() != 1
-                    || !prepared.callbacks.is_empty()
-                {
+                let returned = match &prepared.data.physical {
+                    Some(Physical::Null(1)) => Some(Value::Missing(op::OPERAND_DATE)),
+                    Some(Physical::Days(days)) if days.len() == 1 => {
+                        Some(days.get(0).map_or(Value::Missing(op::OPERAND_DATE), |day| {
+                            Value::Date(i128::from(day) * DAY, false)
+                        }))
+                    }
+                    Some(Physical::Ticks(ticks, unit)) if ticks.len() == 1 => Some(
+                        ticks
+                            .get(0)
+                            .map_or(Value::Missing(op::OPERAND_DATE), |tick| {
+                                Value::Date(
+                                    i128::from(tick) * unit.nanos(),
+                                    prepared.data.domain == Some(true),
+                                )
+                            }),
+                    ),
+                    None if prepared.data.values.len() == 1 => {
+                        prepared.data.values.first().copied()
+                    }
+                    _ => None,
+                };
+                let Some(returned) = returned.filter(|_| {
+                    prepared.data.kind == op::OPERAND_DATE && prepared.callbacks.is_empty()
+                }) else {
                     return Err(crate::error_context::type_error(
                         "an arithmetic callback must return exactly one date row, not text/numbers/duration or another length",
                     ));
-                }
+                };
                 if prepared
                     .data
                     .domain
@@ -398,9 +435,8 @@ fn dynamic<'py>(
                         "callback date and source must have matching timezone awareness",
                     ));
                 }
-                let returned = &prepared.data.values[0];
                 result = Some(
-                    one(value, returned, zone.as_ref(), false, true)
+                    one(value, &returned, zone.as_ref(), false, true)
                         .map_err(|e| e.at(row).python(py, entry))?,
                 );
             }
@@ -420,23 +456,16 @@ fn dynamic<'py>(
     finish(source, output, dtype).map_err(|e| e.python(py, entry))
 }
 
-#[pyfunction]
-#[pyo3(signature=(source,operand,target,subtract,entry,return_only=false,carrier=None,reader=None))]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "One native arithmetic exit, with optional host-only actual callback adapters"
-)]
-fn _pldt_binary<'py>(
-    source: PySeries,
-    operand: PyRef<'_, Operand>,
-    target: &Bound<'py, PyAny>,
-    subtract: bool,
+fn binary_result(
+    source: &Series,
+    operand: &PyRef<'_, Operand>,
+    (subtract, named): (bool, bool),
     entry: &str,
     return_only: bool,
-    carrier: Option<&Bound<'py, PyAny>>,
-    reader: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = target.py();
+    carrier: Option<&Bound<'_, PyAny>>,
+    reader: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Series> {
+    let py = operand.py();
     if return_only && (operand.data.kind != op::OPERAND_DATE || operand.data.scalar) {
         return Err(crate::error_context::type_error(
             "a whole-column callback must return an equal-length date collection",
@@ -444,7 +473,7 @@ fn _pldt_binary<'py>(
     }
     let result = if operand.callbacks.is_empty() {
         let data = &operand.data;
-        py.detach(|| calculate(&source.0, data, subtract, return_only))
+        py.detach(|| calculate(source, data, subtract, return_only))
             .map_err(|e| e.python(py, entry))?
     } else {
         if operand.data.scalar {
@@ -454,9 +483,9 @@ fn _pldt_binary<'py>(
         }
         dynamic(
             py,
-            &source.0,
-            &operand,
-            subtract,
+            source,
+            operand,
+            (subtract, named),
             entry,
             carrier.ok_or_else(|| {
                 crate::error_context::runtime("missing actual Series callback carrier")
@@ -464,7 +493,7 @@ fn _pldt_binary<'py>(
             reader.ok_or_else(|| crate::error_context::runtime("missing callback date reader"))?,
         )?
     };
-    super::export(py, &result, target)
+    Ok(result)
 }
 #[pyfunction]
 fn _pldt_scalar_callback<'py>(
@@ -483,10 +512,66 @@ fn _pldt_scalar_callback<'py>(
     }
     crate::protocol::call_special(value.bind(source.py()), name, source)
 }
+
+#[pyfunction]
+fn _pldt_binary_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    other: &Bound<'py, PyAny>,
+    entry: &str,
+    flags: (bool, bool, bool),
+    adapter: &Bound<'py, PyAny>,
+    reader: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use super::carrier::Snapshot;
+    let py = source.py();
+    let (subtract, reflected, named) = flags;
+    let snapshot = Snapshot::capture(source)?;
+    let (operand, return_only) = if other.is_exact_instance_of::<Delta>()
+        || (!named && other.is_exact_instance_of::<PyDelta>())
+    {
+        let Some(operand) = prepare(other, false, subtract, reflected, named, entry)? else {
+            return Ok(py.NotImplemented().into_bound(py));
+        };
+        (Bound::new(py, operand)?, false)
+    } else if !named && other.get_type().is(super::export::public_type(py)?) {
+        let input = Snapshot::capture(other)?.read()?;
+        (
+            Bound::new(py, _pldt_operand_column(py, input, subtract, false)?)?,
+            false,
+        )
+    } else {
+        let response = adapter.call1((source, other, entry, subtract, reflected, named))?;
+        if response.is(py.NotImplemented()) {
+            return Ok(response);
+        }
+        response.extract::<(Bound<'_, Operand>, bool)>()?
+    };
+    let duration = operand.get().data.kind == op::OPERAND_DATE && !return_only;
+    if duration && !subtract {
+        return Ok(py.NotImplemented().into_bound(py));
+    }
+    let input = snapshot.read_checked("requires a Date/Datetime source")?;
+    let base = super::export::series_type(py)?;
+    let result = binary_result(
+        &input.0,
+        &operand.borrow(),
+        (subtract, named),
+        entry,
+        return_only,
+        Some(base),
+        Some(reader),
+    )?;
+    if duration {
+        super::export(py, &result, base)
+    } else {
+        super::carrier::date_result(source, &result)
+    }
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_binary_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_objects, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_column, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_operand_ticks, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_binary, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_scalar_callback, module)?)
 }

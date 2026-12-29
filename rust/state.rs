@@ -204,14 +204,6 @@ fn unsupported_payload() -> PyErr {
 
 const PAYLOAD_MARKER: &[u8; 8] = b"rstDlt\0\x02";
 
-/// Encode only the new17-field core, in fixed little-endian order.
-fn encode<'py>(py: Python<'py>, fields: [i64; 17]) -> Bound<'py, PyBytes> {
-    let mut bytes = [0_u8; PAYLOAD_MARKER.len() + CanonicalRecord::SIZE];
-    bytes[..PAYLOAD_MARKER.len()].copy_from_slice(PAYLOAD_MARKER);
-    bytes[PAYLOAD_MARKER.len()..].copy_from_slice(&CanonicalRecord::pack_fields(fields));
-    PyBytes::new(py, &bytes)
-}
-
 /// Reject every old/unknown payload before allocating a Delta.
 fn decode_bytes(value: &Bound<'_, PyBytes>) -> PyResult<CanonicalRecord> {
     let bytes = value
@@ -347,8 +339,16 @@ pub fn restore(slf: &Bound<'_, Delta>, state: &Bound<'_, PyAny>) -> PyResult<()>
         ));
     }
     let marker = state.get_item(0)?;
-    if !marker.is_exact_instance_of::<PyString>()
-        || marker.cast::<PyString>()?.to_str()? != "rstimes.delta"
+    if !marker.is_exact_instance_of::<PyString>() {
+        return Err(crate::error_context::expected_type(
+            &marker,
+            "",
+            "state.tag",
+            "an exact str",
+        ));
+    }
+    if crate::error_context::argument_text(marker.cast::<PyString>()?, "state.tag")?
+        != "rstimes.delta"
         || integer(&state.get_item(1)?)? != 2
     {
         return Err(crate::error_context::value_error(
@@ -356,7 +356,7 @@ pub fn restore(slf: &Bound<'_, Delta>, state: &Bound<'_, PyAny>) -> PyResult<()>
         ));
     }
     let fields = decode_fields(&state.get_item(2)?)?;
-    if fields.fields() != slf.get().snapshot() {
+    if fields.value() != slf.get().native_value() {
         return Err(crate::error_context::value_error(
             "Delta values are immutable; state cannot replace fields",
         ));
@@ -448,7 +448,16 @@ fn reduce_with<'py>(
     metadata: impl FnOnce() -> PyResult<Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = slf.py();
-    let payload = encode(py, slf.get().snapshot());
+    let record = CanonicalRecord::from(slf.get().native_value());
+    let payload = PyBytes::new_with(py, PAYLOAD_MARKER.len() + CanonicalRecord::SIZE, |bytes| {
+        let (marker, body) = bytes.split_at_mut(PAYLOAD_MARKER.len());
+        marker.copy_from_slice(PAYLOAD_MARKER);
+        record.pack_into(
+            body.try_into()
+                .map_err(|_| crate::error_context::runtime("invalid Delta payload size"))?,
+        );
+        Ok(())
+    })?;
     let dictionary = metadata()?;
     if crate::protocol::uses_native_new(&slf.get_type()) {
         let constructor = crate::python_cache::get_or_prepare(&NEWOBJ, py, || {

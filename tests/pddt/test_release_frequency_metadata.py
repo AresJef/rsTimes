@@ -8,6 +8,8 @@ import pandas as pd
 import pytest
 from rstimes import Delta, Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("operation", [
     lambda x: x + Delta(days=1),

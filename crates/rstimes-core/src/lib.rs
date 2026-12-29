@@ -2,6 +2,23 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+macro_rules! options {
+    ($kind:ident, $error:ty, $failure:expr, $($name:literal => $value:expr),+ $(,)?) => {
+        impl $kind {
+            /// Public spellings, also exported for creation-time checks.
+            pub const SPELLINGS: &'static [&'static str] = &[$($name),+];
+
+            /// Decode an option independently at each input boundary.
+            pub fn parse(value: &str) -> Result<Self, $error> {
+                match value {
+                    $($name => Ok($value),)+
+                    _ => Err($failure),
+                }
+            }
+        }
+    };
+}
+
 /// Scalar operands and positional length checks for columns.
 pub mod batch_shape;
 /// Boundary-count plans and exact integer differences.
@@ -39,3 +56,72 @@ pub mod serde_values;
 pub mod temporal_operand;
 /// Timezone rules, wall-clock operations and local time inference.
 pub mod zone;
+
+#[test]
+fn public_closed_vocabularies_match_their_decoders() {
+    use boundary_count::{Bucket, Inclusive};
+    use epoch::Unit;
+    use format::temporal_output::{TIMESPEC_SPELLINGS, iso_precision};
+    use period::Period;
+    use zone::policies::{Ambiguous, Nonexistent};
+    assert_eq!(Unit::SPELLINGS, ["s", "ms", "us", "ns"]);
+    assert_eq!(Unit::POLARS_SPELLINGS, ["ms", "us", "ns"]);
+    for name in Unit::SPELLINGS {
+        assert_eq!(Unit::parse(name).unwrap().name(), *name);
+    }
+    assert_eq!(
+        Bucket::PYDT_SPELLINGS,
+        ["Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us"]
+    );
+    assert_eq!(
+        Bucket::SPELLINGS,
+        [
+            "Y", "Q", "M", "W", "D", "h", "m", "min", "s", "ms", "us", "ns"
+        ]
+    );
+    assert_eq!(Inclusive::SPELLINGS, ["one", "both", "neither"]);
+    assert_eq!(
+        range_generate::Inclusive::SPELLINGS,
+        ["both", "left", "right", "neither"]
+    );
+    assert_eq!(
+        TIMESPEC_SPELLINGS,
+        [
+            "auto",
+            "hours",
+            "h",
+            "minutes",
+            "m",
+            "min",
+            "seconds",
+            "s",
+            "milliseconds",
+            "ms",
+            "microseconds",
+            "us",
+            "nanoseconds",
+            "ns"
+        ]
+    );
+    for (name, precision) in TIMESPEC_SPELLINGS
+        .iter()
+        .zip([0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6])
+    {
+        assert_eq!(iso_precision(name), Some(precision));
+    }
+    assert_eq!(
+        Period::PYDT_ROUND_SPELLINGS,
+        ["D", "h", "m", "min", "s", "ms", "us", "ns"]
+    );
+    for name in Period::PYDT_ROUND_SPELLINGS {
+        assert!(matches!(
+            Period::parse(name, true),
+            Ok(Period::Day | Period::Tick(_))
+        ));
+    }
+    assert_eq!(Ambiguous::SPELLINGS, ["raise", "NaT", "infer"]);
+    assert_eq!(
+        Nonexistent::SPELLINGS,
+        ["raise", "NaT", "shift_forward", "shift_backward"]
+    );
+}

@@ -13,6 +13,8 @@ import pytest
 
 from rstimes import Configs, Pydt
 
+pytestmark = pytest.mark.core
+
 
 def test_configs_serialization_captures_one_atomic_vocabulary():
     left, right = {"flip": 1, "flop": 2}, {"flip": 3, "flop": 4}
@@ -56,6 +58,7 @@ def test_configs_serialization_captures_one_atomic_vocabulary():
         assert list(pool.map(read_months, range(16))) == [(right, right, right)] * 16
 
 
+@pytest.mark.polars
 def test_calendar_owned_int64_survives_later_iterator_and_lazy_literal_edit():
     pl = pytest.importorskip("polars")
     from rstimes import Pldt
@@ -88,6 +91,7 @@ def test_calendar_owned_int64_survives_later_iterator_and_lazy_literal_edit():
     assert materialized.to_physical().to_list() == [1582934400000, 1614643200000]
 
 
+@pytest.mark.pandas
 def test_pddt_mixed_fixed_sources_keep_explicit_instant_and_real_protocol():
     pytest.importorskip("pandas")
     from rstimes import Pddt
@@ -113,6 +117,7 @@ def test_pddt_mixed_fixed_sources_keep_explicit_instant_and_real_protocol():
     assert caught.value is marker
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("target", (None, "America/New_York"))
 @pytest.mark.parametrize("ambiguous", ("raise", "infer"))
 def test_pldt_rescales_native_aware_instants_without_localizing(target, ambiguous):
@@ -128,6 +133,7 @@ def test_pldt_rescales_native_aware_instants_without_localizing(target, ambiguou
     assert source.to_physical().to_list() == [-1000, None, 1704067200000000000]
 
 
+@pytest.mark.polars
 def test_pldt_native_aware_rescale_keeps_early_policy_and_row_failures():
     pl = pytest.importorskip("polars")
     from rstimes import Pldt
@@ -143,6 +149,7 @@ def test_pldt_native_aware_rescale_keeps_early_policy_and_row_failures():
         Pldt(wide, unit="ns")
 
 
+@pytest.mark.polars
 def test_pldt_native_target_keeps_actual_zone_qualification():
     pytest.importorskip("polars")
     from rstimes import Pldt
@@ -181,6 +188,8 @@ def test_scalar_seconds_keeps_coordinate_meaning():
     assert aware.toseconds(utc=True) == float(Fraction(-60 - 19800000000, 1_000_000))
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 def test_column_seconds_keep_exact_rounding_and_missing():
     ticks = [-60, 0, 60]
     target = [float(Fraction(tick, 1000000)) for tick in ticks]
@@ -194,6 +203,7 @@ def test_column_seconds_keep_exact_rounding_and_missing():
     assert result.dtype == pl.Float64 and result.to_list() == target + [None]
 
 
+@pytest.mark.polars
 def test_pldt_dst_infer_keeps_independent_nulls_and_the_repeated_hour():
     pl = pytest.importorskip("polars")
     from rstimes import Pldt
@@ -213,6 +223,7 @@ def test_pldt_dst_infer_keeps_independent_nulls_and_the_repeated_hour():
     ]
 
 
+@pytest.mark.polars
 def test_regional_format_combines_wall_offset_and_name_on_real_collect():
     pl = pytest.importorskip("polars")
     from rstimes import Pldt

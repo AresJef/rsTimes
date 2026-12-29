@@ -119,18 +119,22 @@ impl Clone for LazyIndex {
 // Linear probing at no more than half load. Equality always compares the
 // complete key, including surrogate code points from Python strings.
 struct Table<V, Unit = u32> {
-    slots: Vec<Option<Entry<V, Unit>>>,
+    pool: Vec<Unit>,
+    slots: Vec<Slot<V>>,
 }
-struct Entry<V, Unit> {
-    key: Box<[Unit]>,
+#[derive(Clone, Copy, Default)]
+struct Slot<V> {
+    start: usize,
+    len: usize,
     value: V,
 }
 
-impl<V: Copy, Unit: Copy + Eq + Into<u32>> Table<V, Unit> {
+impl<V: Copy + Default, Unit: Copy + Eq + Into<u32>> Table<V, Unit> {
     fn new(count: usize) -> Self {
         let size = (2 * count).next_power_of_two();
         Self {
-            slots: std::iter::repeat_with(|| None).take(size).collect(),
+            pool: Vec::new(),
+            slots: vec![Slot::default(); size],
         }
     }
 
@@ -140,8 +144,9 @@ impl<V: Copy, Unit: Copy + Eq + Into<u32>> Table<V, Unit> {
         });
         let mask = self.slots.len() - 1;
         let mut i = (hash ^ (hash >> 16)) as usize & mask;
-        while let Some(entry) = &self.slots[i] {
-            if &*entry.key == key {
+        loop {
+            let slot = &self.slots[i];
+            if slot.len == 0 || &self.pool[slot.start..slot.start + slot.len] == key {
                 break;
             }
             i = (i + 1) & mask;
@@ -151,18 +156,21 @@ impl<V: Copy, Unit: Copy + Eq + Into<u32>> Table<V, Unit> {
 
     fn insert(&mut self, key: &[Unit], value: V) -> &mut V {
         let i = self.position(key);
-        &mut self.slots[i]
-            .get_or_insert_with(|| Entry {
-                key: key.into(),
+        let slot = &mut self.slots[i];
+        if slot.len == 0 {
+            *slot = Slot {
+                start: self.pool.len(),
+                len: key.len(),
                 value,
-            })
-            .value
+            };
+            self.pool.extend_from_slice(key);
+        }
+        &mut slot.value
     }
 
     fn get(&self, key: &[Unit]) -> Option<V> {
-        self.slots[self.position(key)]
-            .as_ref()
-            .map(|entry| entry.value)
+        let slot = &self.slots[self.position(key)];
+        (slot.len != 0).then_some(slot.value)
     }
 }
 
@@ -234,6 +242,22 @@ pub struct Classification {
 }
 
 impl Classification {
+    /// Unique non-jump rule for scanner dispatch, falling back to a jump alone.
+    /// The outer classify result distinguishes conflicts from a missing token.
+    #[inline]
+    pub fn route(self) -> Option<Rule> {
+        match self.namespace {
+            Some(NamespaceId::Pertain) => Some(Rule::Pertain),
+            Some(NamespaceId::Utc) => Some(Rule::Utc),
+            Some(NamespaceId::Tz) => Some(Rule::Tz),
+            Some(NamespaceId::Month) => Some(Rule::Month),
+            Some(NamespaceId::Weekday) => Some(Rule::Weekday),
+            Some(NamespaceId::Hms) => Some(Rule::Hms),
+            Some(NamespaceId::Ampm) => Some(Rule::Ampm),
+            Some(NamespaceId::Jump) | None => self.jump.then_some(Rule::Jump),
+        }
+    }
+
     #[inline]
     pub(super) fn value(self, rule: Rule) -> i32 {
         if rule == Rule::Jump {
@@ -282,44 +306,75 @@ pub fn default_classify(token: &[u32]) -> Option<Classification> {
         .classify(token)
 }
 
-fn same_owners(left: &[Owner; 8], right: &[Owner; 8]) -> bool {
-    left.iter().zip(right).all(|(a, b)| a.shares_rules(b))
-}
+/// None borrows all library owners. Custom snapshots share one immutable binding.
+#[derive(Default, Clone)]
+pub struct RuleOwners(Option<Arc<Custom>>);
 
-// Retain the identity of every namespace, but never copy its entries. A short
-// edit/parse/delete cycle should pay only for lookup in the edited tables.
-struct Overlay {
+#[derive(Clone)]
+struct Custom {
     owners: [Owner; 8],
-    changed: u8,
+    diff_mask: u8,
 }
 
-impl Overlay {
-    fn new(owners: &[Owner; 8]) -> Box<Self> {
-        let mut changed = 0;
-        for (i, (owner, default)) in owners.iter().zip(defaults()).enumerate() {
-            if !owner.shares_rules(default) {
-                changed |= 1 << i;
-            }
+impl Deref for RuleOwners {
+    type Target = [Owner; 8];
+    fn deref(&self) -> &Self::Target {
+        self.0
+            .as_ref()
+            .map_or_else(|| defaults(), |custom| &custom.owners)
+    }
+}
+
+impl From<[Owner; 8]> for RuleOwners {
+    fn from(owners: [Owner; 8]) -> Self {
+        let mut result = Self::default();
+        for (i, owner) in owners.into_iter().enumerate() {
+            result.replace(i, owner);
         }
-        Box::new(Self {
-            owners: owners.clone(),
-            changed,
-        })
+        result
+    }
+}
+
+impl RuleOwners {
+    /// Commit one owner. Equal contents never imply shared identity.
+    pub fn replace(&mut self, i: usize, owner: Owner) {
+        if self[i].shares_rules(&owner) {
+            return;
+        }
+        let custom = Arc::make_mut(self.0.get_or_insert_with(|| {
+            Arc::new(Custom {
+                owners: defaults().clone(),
+                diff_mask: 0,
+            })
+        }));
+        if owner.shares_rules(&defaults()[i]) {
+            custom.diff_mask &= !(1 << i);
+        } else {
+            custom.diff_mask |= 1 << i;
+        }
+        custom.owners[i] = owner;
+        if custom.diff_mask == 0 {
+            self.0 = None;
+        }
     }
 
-    fn classify(&self, token: &[u32]) -> Option<Classification> {
+    /// None requests ordered queries for overlapping namespaces.
+    pub fn classify(&self, token: &[u32]) -> Option<Classification> {
         let mut hit = default_classify(token)?;
+        let Some(custom) = &self.0 else {
+            return Some(hit);
+        };
         if hit
             .namespace
-            .is_some_and(|id| self.changed & (1 << id as usize) != 0)
+            .is_some_and(|id| custom.diff_mask & (1 << id as usize) != 0)
         {
             hit.namespace = None;
         }
-        let mut changed = self.changed;
+        let mut changed = custom.diff_mask;
         while changed != 0 {
             let i = changed.trailing_zeros() as usize;
             changed &= changed - 1;
-            let value = self.owners[i].ext.get(token);
+            let value = custom.owners[i].ext.get(token);
             if i == NamespaceId::Jump as usize {
                 hit.jump = value.is_some_and(|&v| v != 0);
             } else if let Some(&value) = value {
@@ -335,38 +390,53 @@ impl Overlay {
     }
 }
 
-/// Lazy bindings for non-library vocabularies. Readers borrow the static
-/// fused table and consult only namespaces that differ from the library.
-#[derive(Default)]
-pub struct VocabCache(OnceLock<Box<Overlay>>);
-impl VocabCache {
-    /// Invalidate only if one or more of the eight bindings changed.
-    pub fn retain_matching(&mut self, owners: &[Owner; 8]) {
-        if self
-            .0
-            .get()
-            .is_some_and(|old| !same_owners(&old.owners, owners))
-        {
-            self.0.take();
+/// Conservative bounds over registered keys, including unavailable regions.
+#[derive(Clone, Default)]
+pub struct RegionSummary {
+    min_len: usize,
+    max_len: usize,
+    first_ascii_mask: u128,
+    has_non_ascii_first: bool,
+}
+
+impl RegionSummary {
+    /// Record one nonempty key measured in Unicode code points.
+    pub fn include(&mut self, token: &[u32]) {
+        let Some(&first) = token.first() else {
+            return;
+        };
+        if self.min_len == 0 || token.len() < self.min_len {
+            self.min_len = token.len();
+        }
+        self.max_len = self.max_len.max(token.len());
+        if first < 128 {
+            self.first_ascii_mask |= 1u128 << first;
+        } else {
+            self.has_non_ascii_first = true;
         }
     }
 
-    /// Resolve a token against a borrowed snapshot, guarding all owner identities.
-    #[inline]
-    pub fn classify(&self, owners: &[Owner; 8], token: &[u32]) -> Option<Classification> {
-        if same_owners(owners, defaults()) {
-            return default_classify(token);
-        }
-        let overlay = self.0.get_or_init(|| Overlay::new(owners));
-        if !same_owners(&overlay.owners, owners) {
-            return None;
-        }
-        overlay.classify(token)
+    /// Reject only impossible exact matches.
+    pub fn may_match_region(&self, token: &[u32]) -> bool {
+        token
+            .first()
+            .is_some_and(|&first| self.may_match_region_shape(token.len(), first))
+    }
+
+    /// Check a borrowed candidate before expanding it into a full key.
+    pub fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        (self.min_len..=self.max_len).contains(&length)
+            && if first < 128 {
+                self.first_ascii_mask & (1u128 << first) != 0
+            } else {
+                self.has_non_ascii_first
+            }
     }
 }
 
-/// Region recognition metadata permitted in detached native workers.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+/// Region availability and offset captured without retaining a Python object.
+#[serde(deny_unknown_fields)]
 pub struct NativeRegion {
     /// Canonical timezone key.
     pub key: String,
@@ -387,8 +457,8 @@ pub struct NativeRules {
 // One allocation and one identity for the complete immutable snapshot. Its
 // prefix index can never migrate to another region map.
 struct Snapshot {
-    owners: [Owner; 8],
-    vocab: VocabCache,
+    owners: RuleOwners,
+    summary: RegionSummary,
     prefix: OnceLock<PrefixIndex>,
     regions: HashMap<Token, Arc<NativeRegion>>,
 }
@@ -396,6 +466,7 @@ struct Snapshot {
 /// Official plugin kwargs contain values, never interpreter addresses or Python
 /// objects. This representation is rebuilt once per invocation, never per row.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NativeRulesData {
     /// Version of the snapshot protocol.
     pub version: u8,
@@ -424,13 +495,26 @@ impl NativeRules {
         regions: HashMap<Token, Arc<NativeRegion>>,
         flags: (bool, bool),
     ) -> Self {
-        let snapshot = if regions.is_empty() && same_owners(&owners, defaults()) {
+        Self::from_owners(owners.into(), regions, flags)
+    }
+
+    /// Freeze controlled bindings without comparing all eight tables again.
+    pub fn from_owners(
+        owners: RuleOwners,
+        regions: HashMap<Token, Arc<NativeRegion>>,
+        flags: (bool, bool),
+    ) -> Self {
+        let snapshot = if regions.is_empty() && owners.0.is_none() {
             None
         } else {
+            let mut summary = RegionSummary::default();
+            for key in regions.keys() {
+                summary.include(key);
+            }
             Some(Arc::new(Snapshot {
                 owners,
                 regions,
-                vocab: VocabCache::default(),
+                summary,
                 prefix: OnceLock::new(),
             }))
         };
@@ -451,9 +535,17 @@ impl NativeRules {
             .map_or_else(|| defaults(), |snapshot| &snapshot.owners)
     }
 
-    fn classify_token(&self, token: &[u32]) -> Option<Classification> {
+    /// Check the exact region candidate before hashing it.
+    pub fn may_match_region(&self, token: &[u32]) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|s| s.summary.may_match_region(token))
+    }
+
+    /// Classify a token in this immutable snapshot.
+    pub fn classify(&self, token: &[u32]) -> Option<Classification> {
         match &self.snapshot {
-            Some(snapshot) => snapshot.vocab.classify(&snapshot.owners, token),
+            Some(snapshot) => snapshot.owners.classify(token),
             None => default_classify(token),
         }
     }
@@ -502,12 +594,12 @@ impl NativeRules {
                 flags: data.flags,
             });
         }
-        let mut owners = defaults().clone();
+        let mut owners = RuleOwners::default();
         for (i, table) in data.tables.into_iter().enumerate() {
             let Some(table) = table else {
                 continue;
             };
-            owners[i] = Namespace::default();
+            let mut owner = Namespace::default();
             let bounds = match SLOTS[i] {
                 NamespaceId::Tz => (-86399, 86399),
                 NamespaceId::Month => (1, 12),
@@ -521,13 +613,14 @@ impl NativeRules {
                 if key.is_empty()
                     || key.iter().any(|&c| c > 0x10ffff)
                     || !(bounds.0..=bounds.1).contains(&value)
-                    || owners[i].ext.insert(key, value).is_some()
+                    || owner.ext.insert(key, value).is_some()
                 {
                     return Err(super::fields::ParseError::Value(
                         "invalid native parser vocabulary snapshot".into(),
                     ));
                 }
             }
+            owners.replace(i, owner);
         }
         let mut regions = HashMap::with_capacity(data.regions.len());
         for (token, region) in data.regions {
@@ -544,13 +637,13 @@ impl NativeRules {
                 ));
             }
         }
-        Ok(Self::snapshot(owners, regions, data.flags))
+        Ok(Self::from_owners(owners, regions, data.flags))
     }
 }
 
 impl RuleLookup for NativeRules {
-    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
-        self.classify_token(token)
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
+        NativeRules::classify(self, token)
     }
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
         Ok(self.lookup(rule, token))
@@ -566,6 +659,14 @@ impl super::core::Recognition for NativeRules {
         self.snapshot
             .as_ref()
             .is_some_and(|snapshot| !snapshot.regions.is_empty())
+    }
+    fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        self.snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.summary.may_match_region_shape(length, first))
+    }
+    fn may_match_region(&self, token: &[u32]) -> bool {
+        NativeRules::may_match_region(self, token)
     }
     fn region(&self, token: &[u32]) -> Option<Self::Region> {
         self.snapshot.as_ref()?.regions.get(token).cloned()
@@ -593,18 +694,6 @@ pub fn longest_word(owners: &[Owner; 8], rule: Rule, input: &[u32]) -> Option<(i
     let owner = &owners[rule_namespace(rule)];
     let index = owner.fast();
     index.prefix.longest(input, |key| index.exact.get(key))
-}
-
-/// Find the longest matching region prefix in the prepared registry.
-pub fn longest_region<T>(
-    regions: &HashMap<Token, Arc<T>>,
-    input: &[u32],
-) -> Option<(Arc<T>, usize)> {
-    regions
-        .iter()
-        .filter(|(key, _)| input.starts_with(key.as_slice()))
-        .max_by_key(|(key, _)| key.len())
-        .map(|(key, value)| (value.clone(), key.len()))
 }
 
 impl FormattedRules for NativeRules {
@@ -674,8 +763,8 @@ impl RuleLookup for &NativeRules {
     fn query(&mut self, rule: Rule, token: &[u32]) -> ParseResult<i32> {
         Ok(self.lookup(rule, token))
     }
-    fn classify(&mut self, token: &[u32]) -> Option<Classification> {
-        self.classify_token(token)
+    fn classify(&self, token: &[u32]) -> Option<Classification> {
+        NativeRules::classify(self, token)
     }
 }
 impl super::core::Recognition for &NativeRules {
@@ -685,6 +774,12 @@ impl super::core::Recognition for &NativeRules {
     }
     fn has_regions(&self) -> bool {
         NativeRules::has_regions(self)
+    }
+    fn may_match_region_shape(&self, length: usize, first: u32) -> bool {
+        NativeRules::may_match_region_shape(self, length, first)
+    }
+    fn may_match_region(&self, token: &[u32]) -> bool {
+        NativeRules::may_match_region(self, token)
     }
     fn region(&self, token: &[u32]) -> Option<Self::Region> {
         <NativeRules as super::core::Recognition>::region(self, token)
@@ -1776,9 +1871,50 @@ mod index_tests {
     }
 
     #[test]
-    fn every_owner_participates_in_cache_identity() {
-        let mut owners = std::array::from_fn(|_| Namespace::default());
-        let mut cache = VocabCache::default();
+    fn snapshot_keeps_detached_tables_and_unavailable_keys() {
+        let mut owners = RuleOwners::default();
+        let mut detached = owners[4].clone();
+        detached.put_ext(vec![77, 97, 121], 5);
+        owners.replace(4, detached);
+        assert!(owners.0.is_some());
+        let mut data = NativeRules::from_owners(owners, HashMap::new(), (false, true)).data();
+        assert!(data.tables[4].is_some());
+        for i in 0..8 {
+            data.tables[i] = Some(Vec::new());
+            assert_eq!(
+                NativeRules::from_data(data.clone()).unwrap().data().tables,
+                data.tables
+            );
+        }
+        for key in [
+            "Single",
+            "é",
+            "\u{7f}end",
+            "\u{80}start",
+            &"語".repeat(70000),
+        ] {
+            data.regions.push((
+                key.chars().map(u32::from).collect(),
+                NativeRegion {
+                    key: key.to_owned(),
+                    available: false,
+                    fixed_offset_us: None,
+                },
+            ));
+        }
+        let rules = NativeRules::from_data(data.clone()).unwrap();
+        for (key, zone) in data.regions {
+            assert!(rules.may_match_region(&key));
+            assert_eq!(Recognition::region(&rules, &key).unwrap().key, zone.key);
+        }
+        assert!(!rules.may_match_region(&[]));
+        assert!(!rules.may_match_region(&[65]));
+        assert!(!rules.may_match_region(&vec![83; 70001]));
+    }
+
+    #[test]
+    fn every_owner_participates_in_binding_identity() {
+        let mut owners = RuleOwners::default();
         for (i, rule) in [
             Rule::Jump,
             Rule::Pertain,
@@ -1792,42 +1928,38 @@ mod index_tests {
         .into_iter()
         .enumerate()
         {
-            let key = vec![97 + i as u32];
-            assert_eq!(
-                cache.classify(&owners, &key).unwrap().value(rule),
-                missing(rule)
-            );
+            let key = vec![0x10000 + i as u32];
+            assert_eq!(owners.classify(&key).unwrap().value(rule), missing(rule));
             let old = owners[i].clone();
-            owners[i].put_ext(key.clone(), 1);
-            assert!(cache.classify(&owners, &key).is_none());
-            cache.retain_matching(&owners);
-            assert_eq!(cache.classify(&owners, &key).unwrap().value(rule), 1);
-            owners[i] = old;
-            cache.retain_matching(&owners);
-            assert_eq!(
-                cache.classify(&owners, &key).unwrap().value(rule),
-                missing(rule)
-            );
+            let mut edited = old.clone();
+            edited.put_ext(key.clone(), 1);
+            owners.replace(i, edited);
+            assert!(owners.classify(&key).unwrap().route() == Some(rule));
+            assert_eq!(owners.classify(&key).unwrap().value(rule), 1);
+            owners.replace(i, old);
+            assert!(owners.0.is_none());
+            assert_eq!(owners.classify(&key).unwrap().value(rule), missing(rule));
         }
     }
 
     #[test]
     fn edited_tables_mask_default_hits_without_building_prefix_indexes() {
         let mut owners = defaults().clone();
-        let mut cache = VocabCache::default();
+
         let may: Token = "May".chars().map(u32::from).collect();
         owners[4].clear_recognition();
         owners[5].put_ext(may.clone(), 2);
         owners[0].put_ext(may.clone(), 0);
-        let hit = cache.classify(&owners, &may).unwrap();
+        let mut owners = RuleOwners::from(owners);
+        let hit = owners.classify(&may).unwrap();
         assert_eq!(hit.value(Rule::Month), -1);
         assert_eq!(hit.value(Rule::Weekday), 2);
+        assert!(hit.route() == Some(Rule::Weekday));
         assert_eq!(hit.value(Rule::Jump), 0);
         assert_eq!(namespace_value(&owners[5], Rule::Weekday, &may), 2);
         assert!(owners[5].index.0.get().is_none());
-        owners[4] = defaults()[4].clone();
-        cache.retain_matching(&owners);
-        assert!(cache.classify(&owners, &may).is_none());
+        owners.replace(4, defaults()[4].clone());
+        assert!(owners.classify(&may).is_none());
         assert_eq!(longest_word(&owners, Rule::Weekday, &may), Some((2, 3)));
         assert!(owners[5].index.0.get().is_some());
     }
@@ -1839,7 +1971,7 @@ mod index_tests {
         data.tables[0] = Some(vec![(key.clone(), 0)]);
         data.tables[4] = Some(vec![(key.clone(), 10)]);
         let simple = NativeRules::from_data(data.clone()).unwrap();
-        assert_eq!((&simple).classify(&key).unwrap().value(Rule::Jump), 0);
+        assert_eq!(simple.classify(&key).unwrap().value(Rule::Jump), 0);
         data.tables[5] = Some(vec![(key.clone(), 1)]);
         let rules = NativeRules::from_data(data).unwrap();
         let mut borrowed = &rules;

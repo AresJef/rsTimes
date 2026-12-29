@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Configs, Pddt
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 def _iteration_counter(monkeypatch):
     original = pl.Series.__iter__

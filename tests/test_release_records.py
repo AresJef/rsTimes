@@ -10,6 +10,9 @@ import sys
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
+
 TOOL = Path(__file__).resolve().parents[1] / "tools/release_records.py"
 
 
@@ -37,6 +40,9 @@ def test_passing_pytest_subtests_do_not_inflate_the_testcase_count(tmp_path):
 @pytest.mark.parametrize(
     "attrs,body",
     [
+        ('tests="0" failures="0" errors="0" skipped="0"', ''),
+        ('tests="48" failures="0" errors="0" skipped="0"', ''),
+        ('tests="49" failures="0" errors="0" skipped="1"', '<testcase><skipped/></testcase>'),
         ('tests="1" failures="1" errors="0" skipped="0"', '<testcase><failure/></testcase>'),
         ('tests="1" failures="0" errors="0" skipped="0"', '<testcase><error/></testcase>'),
         ('tests="1" failures="0" errors="0" skipped="0"', '<testcase><skipped/></testcase>'),
@@ -174,7 +180,7 @@ def test_release_report(release, with_receipt):
     assert "原段 **0:00:00.001**，续发段 **0:00:00.002**，累计 **0:00:00.003**，续发余额 **0:00:00.004**。" in report
     assert "[发行结算](<R23/budget-settlement.json>)" in report
     assert "| R11 资格 | 0:00:00.002 |" in report
-    subprocess.run([sys.executable, "-I", "-B", TOOL, "report", *args], cwd=args[0], check=True)
+    subprocess.run([sys.executable, "-I", "-B", TOOL, "report", *args], cwd=args[0], check=True, timeout=60)
     assert args[2].read_text(encoding="utf-8") == report
 
 
@@ -252,7 +258,7 @@ def run_blocked_report(args, optimized):
     flags = ["-O"] if optimized else []
     result = subprocess.run(
         [sys.executable, *flags, "-I", "-B", "-c", REPORT_PROBE, TOOL, "report", *args],
-        cwd=args[0], text=True, capture_output=True,
+        cwd=args[0], text=True, encoding="utf-8", capture_output=True, timeout=60,
     )
     assert json.loads(result.stdout) == {"packaging": 0, "rstimes": 0}
     return result
@@ -276,3 +282,82 @@ def test_optimized_report_rejects_tampering(release):
     assert result.returncode != 0
     assert "ValueError: Performance receipt differs from its digest" in result.stderr
     assert not args[2].exists()
+
+
+DELTA_MODULE = "delta/test_frozen_registration.py"
+PEP590 = "test_pep590_empty_names_and_offset"
+FRAMES = "test_concurrent_constructor_frames"
+
+
+@pytest.mark.parametrize("lane", ["fast", "core", "core-polars", "product", "oracle", "public", "arrow", "probe"])
+@pytest.mark.parametrize("minor,threaded", [(13, False), (14, False), (14, True), (15, False), (15, True)])
+def test_delta_group_eligibility(monkeypatch, lane, minor, threaded):
+    from types import SimpleNamespace
+
+    required = runpy.run_path(str(TOOL.with_name("run_release_tests.py")))["required"]
+    monkeypatch.setitem(required.__globals__, "sys", SimpleNamespace(version_info=(3, minor)))
+    monkeypatch.setitem(required.__globals__, "CORE", [DELTA_MODULE])
+    _, groups = required(lane, threaded, "3.0.6")
+    core = lane in {"fast", "core", "core-polars", "product", "oracle"}
+    assert (f"tests/{DELTA_MODULE}::{PEP590}" in groups) == (core and minor >= 14)
+    assert (f"tests/{DELTA_MODULE}::{FRAMES}" in groups) == (core and threaded and lane != "fast")
+
+
+@pytest.mark.parametrize("lane", ["fast", "core", "core-polars"])
+@pytest.mark.parametrize("missing", [PEP590, FRAMES])
+def test_delta_group_cannot_be_replaced_by_another_pass(tmp_path, lane, missing):
+    import sysconfig
+    from rstimes_test_support.subproc import run_isolated_python
+
+    tests = tmp_path / "tests"
+    (tests / "delta").mkdir(parents=True)
+    (tests / "pldt").mkdir()
+    (tmp_path / "pytest.ini").write_text(
+        "[pytest]\nmarkers =\n    core\n    pandas\n    heavy\n", encoding="utf-8"
+    )
+    misplaced = "@pytest.mark.pandas" if missing == PEP590 else ""
+    skipped = '@pytest.mark.skip(reason="unavailable frames")' if missing == FRAMES else ""
+    (tests / DELTA_MODULE).write_text(f"""
+import pytest
+pytestmark = pytest.mark.core
+
+def test_other_delta_operation():
+    assert sum([1, 2]) == 3
+
+{misplaced}
+def {PEP590}():
+    assert len(()) == 0
+
+@pytest.mark.heavy
+{skipped}
+def {FRAMES}():
+    assert tuple(range(2)) == (0, 1)
+""", encoding="utf-8")
+    (tests / "test_free_threaded_contract.py").write_text(
+        "import pytest, sys\npytestmark = pytest.mark.core\n"
+        "def test_core_import_and_work_keep_unforced_gil_disabled():\n"
+        "    assert isinstance(sys._is_gil_enabled(), bool)\n", encoding="utf-8"
+    )
+    (tests / "test_threaded_host_exports.py").write_text(
+        "def test_export():\n    assert bytes([65]) == b'A'\n", encoding="utf-8"
+    )
+    command = """
+from pathlib import Path
+import runpy, sys
+run = runpy.run_path(sys.argv[1])["run_tests"]
+run.__globals__.update(ROOT=Path.cwd(), CORE=[sys.argv[2], "test_free_threaded_contract.py"])
+sys.exit(run(["--lane", sys.argv[3], "--junitxml", "result.xml"]))
+"""
+    result = run_isolated_python(
+        "-c", command, TOOL.with_name("run_release_tests.py"), DELTA_MODULE, lane, cwd=tmp_path
+    )
+    receipt = tmp_path / "result.receipt.json"
+    threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    mandatory = sys.version_info >= (3, 14) if missing == PEP590 else threaded and lane != "fast"
+    if mandatory:
+        assert result.returncode != 0
+        assert f"Missing required passes for tests/{DELTA_MODULE}::{missing}" in result.stderr
+        assert not receipt.exists()
+    else:
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert json.loads(receipt.read_bytes())["modules"][f"tests/{DELTA_MODULE}"] > 0

@@ -3,6 +3,9 @@ import sys
 import numpy as np
 import pytest
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
+
 pytest.importorskip("pandas")
 pl = pytest.importorskip("polars")
 from rstimes import Configs, Pddt, Pldt
@@ -91,6 +94,8 @@ def test_diff_first_actual_getter_error_is_preserved() -> None:
 
 
 @pytest.mark.parametrize("kind", ("list", "string", "object"))
+# Observe transient wrapper construction that final values cannot expose.
+@pytest.mark.narrow_probe
 def test_exact_strptime_builds_final_class_without_generic_initialization(kind: str) -> None:
     text = "1970-01-01T00:00:00.123456789"
     source = [text, None] if kind == "list" else pl.Series("source", [text, None], dtype=pl.String if kind == "string" else pl.Object)
@@ -140,6 +145,8 @@ def test_strptime_business_constructor_and_error_are_not_bypassed() -> None:
 
 @pytest.mark.parametrize("kind", ("list", "string", "object", "null"))
 @pytest.mark.parametrize("name", (None, "target"))
+# Observe transient wrapper construction that final values cannot expose.
+@pytest.mark.narrow_probe
 def test_strptime_exports_exact_final_wrapper_once(kind: str, name) -> None:
     text = "1970-01-01T00:00:00.123456789"
     source = [text, None] if kind == "list" else pl.Series(

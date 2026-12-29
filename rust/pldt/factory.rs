@@ -25,7 +25,7 @@ fn _pldt_now<'py>(
     target: &Bound<'py, PyAny>,
     count: usize,
     unit: &str,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
     zone: Option<PyRef<'_, Context>>,
     naive: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -127,7 +127,7 @@ fn _pldt_number_column<'py>(
     clippy::too_many_arguments,
     reason = "One actual numeric scalar/collection protocol boundary"
 )]
-#[pyo3(signature=(data,target,kind,unit,tz,policy,size=None,name="",local=None,column=false))]
+#[pyo3(signature=(data,target,kind,unit,tz,policy,size=None,name="",local=None,column=false,float_column=false))]
 fn _pldt_number_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -137,9 +137,10 @@ fn _pldt_number_objects<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     size: Option<usize>,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
     local: Option<&Bound<'py, PyAny>>,
     column: bool,
+    float_column: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let operation = operation(kind)?;
     let requested = selected(unit)?;
@@ -164,21 +165,28 @@ fn _pldt_number_objects<'py>(
             .ok_or_else(|| {
                 crate::error_context::overflow("size exceeds the native date allocation range")
             })?;
-        let fixed = |zone: &Zone| zone.fixed_seconds().is_some();
-        if count > 1
-            && policy.value.is_scalar()
-            && tz.as_ref().is_none_or(|zone| fixed(&zone.value))
-            && prepared_local.as_ref().is_none_or(fixed)
-        {
+        if count > 1 && policy.value.is_scalar() {
             repeat = Some(count);
             values.push(value);
         } else {
+            policy.value.check_len(count).map_err(|error| {
+                super::finish::Failure::from(error).python(py, operation.entry())
+            })?;
             values.try_reserve_exact(count).map_err(|_| {
                 pyo3::exceptions::PyMemoryError::new_err("cannot reserve numeric factory dates")
             })?;
             values.resize(count, value);
         }
     } else {
+        if !column && !crate::temporal_operand::has_row_protocol(data) {
+            return Err(crate::error_context::argument(
+                py,
+                crate::error_context::type_error("expected a numeric epoch quantity or collection"),
+                operation.entry(),
+                "data",
+                data,
+            ));
+        }
         if size.is_some() {
             return Err(crate::error_context::value_error(
                 "omit size for a collection input",
@@ -202,7 +210,12 @@ fn _pldt_number_objects<'py>(
                         true,
                     )
                 })?;
-            let nanos = actual_number(&value, quantity(operation)).map_err(|error| {
+            let nanos = if float_column && matches!(operation, Operation::Micros) {
+                crate::date_input::floating_missing(&value)
+            } else {
+                actual_number(&value, quantity(operation))
+            }
+            .map_err(|error| {
                 crate::error_context::item(
                     py,
                     error,
@@ -219,6 +232,7 @@ fn _pldt_number_objects<'py>(
             {
                 prepared_local = local_zone(py, true, local)?;
             }
+            super::finish::reserve_item(&mut values)?;
             values.push(nanos);
         }
     }

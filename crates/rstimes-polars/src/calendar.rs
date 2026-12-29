@@ -2,7 +2,35 @@
 use super::finish::{Failure, Kind, Rows};
 use super::input::factory_unit as selected;
 use super::zones::Policies;
-use crate::batch_shape::{Column, length};
+use crate::batch_shape::length;
+
+/// Calendar inputs preserve the logical length of storage-free Null columns.
+pub enum Component {
+    /// A broadcast value.
+    Scalar(Option<i64>),
+    /// Positional values.
+    Values(Vec<Option<i64>>),
+    /// All rows are missing.
+    Null(usize),
+}
+
+impl Component {
+    fn len(&self) -> Option<usize> {
+        match self {
+            Self::Scalar(_) => None,
+            Self::Values(values) => Some(values.len()),
+            Self::Null(len) => Some(*len),
+        }
+    }
+
+    fn get(&self, row: usize) -> Option<i64> {
+        match self {
+            Self::Scalar(value) => *value,
+            Self::Values(values) => values[row],
+            Self::Null(_) => None,
+        }
+    }
+}
 use crate::epoch::Unit;
 use crate::temporal_zone::{Zone, ZoneData};
 use polars::prelude::*;
@@ -52,28 +80,36 @@ pub struct Options {
     mask_scalar: bool,
 }
 fn integer_dtype(dtype: &DataType) -> bool {
-    dtype.is_integer()
-        || matches!(
-            dtype,
-            DataType::Null
-                | DataType::Float16
-                | DataType::Float32
-                | DataType::Float64
-                | DataType::String
-        )
+    super::input::is_supported_numeric(dtype) || matches!(dtype, DataType::Null | DataType::String)
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
     let arity = kwargs.operation.arity();
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&kwargs.scalars.len()==arity&&(fields.len()==arity||fields.len()==arity+1),InvalidOperation:"invalid calendar factory preparation");
+    crate::wire::plan_ensure!(
+        kwargs.operation.entry(),
+        kwargs.version == crate::wire::VERSION
+            && kwargs.scalars.len() == arity
+            && (fields.len() == arity || fields.len() == arity + 1),
+        "invalid calendar factory preparation"
+    );
     for (field, parameter) in fields.iter().zip(kwargs.operation.parameters()) {
-        polars_ensure!(integer_dtype(field.dtype()),InvalidOperation:"{}: {} requires integer dtype",kwargs.operation.entry(),parameter);
+        crate::wire::plan_ensure!(
+            kwargs.operation.entry(),
+            integer_dtype(field.dtype()),
+            "{} requires integer dtype",
+            parameter
+        );
     }
     if let Some(mask) = fields.get(arity) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean");
+        crate::wire::plan_ensure!(
+            kwargs.operation.entry(),
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr requires Boolean"
+        );
     }
     let unit = selected(&kwargs.unit).map_err(|error| error.polars(kwargs.operation.entry()))?;
-    let zone = TimeZone::opt_try_new(kwargs.target.map(|zone| zone.key))?;
+    let zone = TimeZone::opt_try_new(kwargs.target.map(|zone| zone.key))
+        .map_err(|error| crate::wire::plan_error(kwargs.operation.entry(), error))?;
     Ok(Field::new(
         fields[0].name().clone(),
         DataType::Datetime(super::input::resolution(unit), zone),
@@ -98,9 +134,10 @@ where
 }
 
 /// Read typed values in the requested component role.
-pub fn values(source: &Series, scalar: bool) -> Result<Column<Option<i64>>, Failure> {
+pub fn values(source: &Series, scalar: bool) -> Result<Component, Failure> {
     let values = match source.dtype() {
-        DataType::Null => vec![None; source.len()],
+        DataType::Null if !scalar => return Ok(Component::Null(source.len())),
+        DataType::Null if source.len() == 1 => vec![None],
         DataType::Int64 => source
             .i64()
             .map_err(|error| Failure::new(Kind::Type, error.to_string()))?
@@ -131,11 +168,11 @@ pub fn values(source: &Series, scalar: bool) -> Result<Column<Option<i64>>, Fail
             .map_err(|error| Failure::new(Kind::Type, error.to_string()))?
             .iter()
             .collect(),
-        DataType::Float16 | DataType::Float32 | DataType::Float64 => {
+        dtype if super::input::is_supported_float(dtype) => {
             let cast = source
                 .strict_cast(&DataType::Float64)
                 .map_err(|error| Failure::new(Kind::Type, error.to_string()))?;
-            let mut out = Vec::with_capacity(source.len());
+            let mut out = super::finish::reserved(source.len())?;
             for (row, value) in cast
                 .f64()
                 .map_err(|error| Failure::new(Kind::Type, error.to_string()))?
@@ -154,7 +191,7 @@ pub fn values(source: &Series, scalar: bool) -> Result<Column<Option<i64>>, Fail
             out
         }
         DataType::String => {
-            let mut out = Vec::with_capacity(source.len());
+            let mut out = super::finish::reserved(source.len())?;
             for (row, value) in source
                 .str()
                 .map_err(|error| Failure::new(Kind::Type, error.to_string()))?
@@ -186,9 +223,9 @@ pub fn values(source: &Series, scalar: bool) -> Result<Column<Option<i64>>, Fail
                 "a logical scalar component must contain one value",
             ));
         }
-        Ok(Column::Scalar(values[0]))
+        Ok(Component::Scalar(values[0]))
     } else {
-        Ok(Column::Values(values))
+        Ok(Component::Values(values))
     }
 }
 type CalendarFailure = (Failure, Option<&'static str>);
@@ -237,7 +274,7 @@ pub fn calculate(
 
 /// Calendar evaluation over owned eager snapshots or decoded plugin fields.
 pub fn prepared(
-    values: &[&Column<Option<i64>>],
+    values: &[&Component],
     name: PlSmallStr,
     size: Option<usize>,
     operation: Operation,
@@ -258,8 +295,9 @@ pub fn prepared(
     // a column is empty, or all-scalar output explicitly requests zero rows.
     for (index, value) in values.iter().enumerate().skip(1) {
         let bad_row = match value {
-            Column::Scalar(value) => value.is_some_and(|v| v < 1).then_some(None),
-            Column::Values(values) => values
+            Component::Null(_) => None,
+            Component::Scalar(value) => value.is_some_and(|v| v < 1).then_some(None),
+            Component::Values(values) => values
                 .iter()
                 .position(|v| v.is_some_and(|v| v < 1))
                 .map(Some),
@@ -285,11 +323,19 @@ pub fn prepared(
     policy
         .check_len(size)
         .map_err(|failure| (Failure::from(failure), None))?;
+    if values
+        .iter()
+        .any(|value| matches!(value, Component::Null(_) | Component::Scalar(None)))
+    {
+        return super::finish::null_dates(name, size, unit, target.map(Zone::key))
+            .map_err(|error| (error, None));
+    }
     let mut rows = Rows::new(Unit::Microsecond);
     if size > 0 && values.iter().all(|value| value.len().is_none()) {
         push(&mut rows, values, 0, operation).map_err(|failure| (failure, None))?;
         rows.repeat(size).map_err(|failure| (failure, None))?;
     } else {
+        rows.reserve(size).map_err(|error| (error, None))?;
         for row in 0..size {
             push(&mut rows, values, row, operation).map_err(|failure| (failure, None))?;
         }
@@ -299,7 +345,7 @@ pub fn prepared(
 }
 fn push(
     rows: &mut Rows,
-    values: &[&Column<Option<i64>>],
+    values: &[&Component],
     row: usize,
     operation: Operation,
 ) -> Result<(), Failure> {
@@ -337,16 +383,21 @@ fn push(
 pub fn pldt_calendar(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
     let arity = kwargs.operation.arity();
     let entry = kwargs.operation.entry();
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&(inputs.len()==arity||inputs.len()==arity+1),InvalidOperation:"invalid calendar factory inputs");
+    crate::wire::plan_ensure!(
+        kwargs.operation.entry(),
+        kwargs.version == crate::wire::VERSION
+            && (inputs.len() == arity || inputs.len() == arity + 1),
+        "invalid calendar factory inputs"
+    );
     let target = kwargs
         .target
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
+        .map_err(|message| crate::wire::plan_error(entry, message))?;
     let policy = kwargs
         .policy
         .with_optional_expression_mask(inputs.get(arity), kwargs.mask_scalar)
-        .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?;
+        .map_err(|error| crate::wire::plan_error(entry, error))?;
     // Scalar Exprs evaluate as one logical row and can be broadcast by Polars.
     let size = kwargs.scalars.iter().all(|value| *value).then_some(1);
     calculate(

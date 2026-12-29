@@ -19,10 +19,14 @@ jobs:
     permissions:
       contents: read
       actions: read
+      checks: read
     outputs:
-      matrix: ${{ steps.resolve.outputs.matrix }}
       bundle-name: publication-${{ github.run_id }}-${{ github.run_attempt }}
-      metadata-name: publication-metadata-${{ github.run_id }}-${{ github.run_attempt }}
+      tag-object-sha: ${{ steps.resolve.outputs.tag_object_sha }}
+      ci-run-id: ${{ steps.resolve.outputs.ci_run_id }}
+      ci-attempt: ${{ steps.resolve.outputs.ci_attempt }}
+      source-commit: ${{ steps.resolve.outputs.source_commit }}
+      manifest-sha256: ${{ steps.resolve.outputs.manifest_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -41,15 +45,7 @@ jobs:
           name: publication-${{ github.run_id }}-${{ github.run_attempt }}
           path: bundle/
           if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: publication-metadata-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            bundle/release-manifest.json
-            bundle/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -64,8 +60,14 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     outputs:
       bundle-name: ${{ needs.verify.outputs.bundle-name }}
+      tag-object-sha: ${{ needs.verify.outputs.tag-object-sha }}
+      ci-run-id: ${{ needs.verify.outputs.ci-run-id }}
+      ci-attempt: ${{ needs.verify.outputs.ci-attempt }}
+      source-commit: ${{ needs.verify.outputs.source-commit }}
+      manifest-sha256: ${{ needs.verify.outputs.manifest-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -82,6 +84,11 @@ jobs:
       - name: Create or verify this exact GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_TAG_OBJECT_SHA: ${{ needs.verify.outputs.tag-object-sha }}
+          EXPECTED_CI_RUN_ID: ${{ needs.verify.outputs.ci-run-id }}
+          EXPECTED_CI_ATTEMPT: ${{ needs.verify.outputs.ci-attempt }}
+          EXPECTED_SOURCE_COMMIT: ${{ needs.verify.outputs.source-commit }}
+          EXPECTED_MANIFEST_SHA256: ${{ needs.verify.outputs.manifest-sha256 }}
         run: python3 tools/github_release.py
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -99,98 +106,258 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.github-release.outputs.bundle-name }}
           path: bundle/
-      - name: Verify downloaded and any existing PyPI files
+      - name: Verify downloaded files, PyPI subset and current authorization
+        id: precheck
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_TAG_OBJECT_SHA: ${{ needs.github-release.outputs.tag-object-sha }}
+          EXPECTED_CI_RUN_ID: ${{ needs.github-release.outputs.ci-run-id }}
+          EXPECTED_CI_ATTEMPT: ${{ needs.github-release.outputs.ci-attempt }}
+          EXPECTED_SOURCE_COMMIT: ${{ needs.github-release.outputs.source-commit }}
+          EXPECTED_MANIFEST_SHA256: ${{ needs.github-release.outputs.manifest-sha256 }}
         run: |
-          cd bundle
-          sha256sum --check SHA256SUMS
-          python3 - <<'PYCODE'
-          import json, urllib.error, urllib.request
-          from pathlib import Path
-          if not __debug__:
+          python3 -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
               raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
-          manifest = json.loads(Path('release-manifest.json').read_text())
-          expected = {row['filename']: row['sha256'] for row in manifest['wheels'] + manifest['sdists']}
-          try:
-              with urllib.request.urlopen('https://pypi.org/pypi/rsTimes/' + manifest['version'] + '/json') as response:
+          import hashlib
+          import json
+          import re
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+          from urllib.parse import quote
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise SystemExit("Unexpected HTTP redirect")
+
+          opener = urllib.request.build_opener(NoRedirect)
+          bundle = Path("bundle")
+
+          def read_file(path):
+              if path.is_symlink() or not path.is_file():
+                  raise SystemExit(f"Invalid metadata: {path}")
+              return path.read_bytes()
+
+          data = read_file(bundle / "release-manifest.json")
+          if hashlib.sha256(data).hexdigest() != os.environ["EXPECTED_MANIFEST_SHA256"]:
+              raise SystemExit("Manifest digest mismatch")
+          manifest = json.loads(data)
+          version = manifest["version"]
+          if (manifest["source_commit"] != os.environ["EXPECTED_SOURCE_COMMIT"]
+                  or "v" + version != os.environ["GITHUB_REF_NAME"]):
+              raise SystemExit("Wrong source or tag")
+          rows = manifest["wheels"] + manifest["sdists"]
+          expected = {row["filename"]: row for row in rows}
+          if len(manifest["wheels"]) != 40 or len(manifest["sdists"]) != 1 or len(expected) != 41:
+              raise SystemExit("Expected 40 wheels and one sdist")
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", version):
+              raise SystemExit("Invalid release version")
+          for group, suffix in (("wheels", ".whl"), ("sdists", ".tar.gz")):
+              for row in manifest[group]:
+                  if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", row["filename"])
+                          or not row["filename"].endswith(suffix)
+                          or not re.fullmatch("[0-9a-f]{64}", row["sha256"])
+                          or type(row["size"]) is not int or row["size"] < 0):
+                      raise SystemExit("Invalid distribution metadata")
+          endpoint = "https://pypi.org/pypi/rsTimes/" + quote(version, safe="") + "/json"
+
+          def read_index():
+              with opener.open(endpoint, timeout=30) as response:
                   current = json.load(response)
+              if not isinstance(current["urls"], list):
+                  raise SystemExit("Expected a PyPI file list")
+              files = {}
+              for row in current["urls"]:
+                  name = row["filename"]
+                  if (name in files or name not in expected or row["digests"]["sha256"] != expected[name]["sha256"]
+                          or row.get("yanked") is not False or type(row.get("size")) is not int
+                          or row["size"] != expected[name]["size"]):
+                      raise SystemExit(f"Unexpected or conflicting PyPI file: {name}")
+                  files[name] = row
+              return files
+
+          sums = "".join(row["sha256"] + "  dist/" + row["filename"] + "\n" for row in rows)
+          if read_file(bundle / "SHA256SUMS") != sums.encode():
+              raise SystemExit("Checksum list mismatch")
+          dist = bundle / "dist"
+          if dist.is_symlink() or {path.name for path in dist.iterdir()} != expected.keys():
+              raise SystemExit("Unexpected distribution set")
+          for path in dist.iterdir():
+              row = expected[path.name]
+              if path.is_symlink() or not path.is_file() or path.stat().st_size != row["size"]:
+                  raise SystemExit(f"Invalid distribution: {path}")
+              with path.open("rb") as stream:
+                  if hashlib.file_digest(stream, "sha256").hexdigest() != row["sha256"]:
+                      raise SystemExit(f"Digest mismatch: {path}")
+
+          try:
+              files = read_index()
           except urllib.error.HTTPError as error:
               if error.code != 404:
                   raise
-          else:
-              for row in current['urls']:
-                  if not (row['filename'] in expected and row['digests']['sha256'] == expected[row['filename']]):
-                      raise AssertionError(row['filename'])
+              files = {}
+
+          def github(path):
+              url = "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/" + path
+              request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]})
+              with opener.open(request, timeout=30) as response:
+                  return json.load(response)
+
+          tag = github("git/ref/tags/" + quote(os.environ["GITHUB_REF_NAME"], safe=""))["object"]
+          if tag["type"] != "tag" or tag["sha"] != os.environ["EXPECTED_TAG_OBJECT_SHA"]:
+              raise SystemExit("Annotated tag changed")
+          target = github("git/tags/" + tag["sha"])["object"]
+          if target["type"] != "commit" or target["sha"] != os.environ["EXPECTED_SOURCE_COMMIT"]:
+              raise SystemExit("Annotated tag target changed")
+          run_id = int(os.environ["EXPECTED_CI_RUN_ID"])
+          run = github(f"actions/runs/{run_id}")
+          if (type(run.get("id")) is not int or run["id"] != run_id
+                  or run["path"] != ".github/workflows/ci.yml" or run["head_branch"] != "main"
+                  or type(run.get("run_attempt")) is not int
+                  or run["run_attempt"] != int(os.environ["EXPECTED_CI_ATTEMPT"])
+                  or run["head_sha"] != os.environ["EXPECTED_SOURCE_COMMIT"]
+                  or run["status"] != "completed" or run["conclusion"] != "success"):
+              raise SystemExit("CI authorization changed")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("skip_upload=" + str(files.keys() == expected.keys()).lower(), file=output)
           PYCODE
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        if: steps.precheck.outputs.skip_upload != 'true'
         with:
           packages-dir: bundle/dist/
           attestations: true
           skip-existing: true
-
-  pypi-install:
-    name: PyPI install / ${{ matrix.platform.id }} / ${{ matrix.python.label }}
-    needs: [verify, pypi]
-    runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: ${{ matrix.python.free_threaded && 180 || 25 }}
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
-    env:
-      TZ: UTC
-      PYTHONUTF8: "1"
-      CARGO_BUILD_JOBS: "2"
-      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos_deployment_target }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-        id: python
-        with:
-          python-version: ${{ matrix.python.version }}
-          architecture: ${{ matrix.platform.arch }}
-          freethreaded: ${{ matrix.python.free_threaded }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: ${{ needs.verify.outputs.metadata-name }}
-          path: bundle/
-      - name: Prepare fixed validation metadata tools
-        run: python -m pip install --index-url https://pypi.org/simple packaging==26.3
-      - name: Qualify official dependency only for internal t integration
-        if: matrix.python.free_threaded
-        uses: ./.github/actions/internal-polars-runtime
-        with:
-          platform-id: ${{ matrix.platform.id }}
-          python-version: ${{ matrix.python.version }}
-          abi-tag: ${{ matrix.python.abi_tag }}
-          interpreter: ${{ runner.os == 'Linux' && matrix.python.linux_interpreter || steps.python.outputs.python-path }}
-          target: ${{ matrix.platform.target }}
-          manylinux: ${{ matrix.platform.manylinux }}
-          container: ${{ matrix.platform.container }}
-      - name: Download and verify public wheel on native desktop
-        if: runner.os != 'Linux'
-        run: python -I -B tools/download_public.py --platform-id "${{ matrix.platform.id }}" --python-minor "${{ matrix.python.minor }}" ${{ matrix.python.free_threaded && '--free-threaded --internal-polars .local/internal-polars-wheels' || '' }}
-      - name: Download and verify public wheel in matching Linux libc
-        if: runner.os == 'Linux'
+      - name: Read back the complete PyPI file set and source archive
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ needs.github-release.outputs.source-commit }}
+          EXPECTED_MANIFEST_SHA256: ${{ needs.github-release.outputs.manifest-sha256 }}
         run: |
-          docker run --rm --volume "$PWD:/project" --workdir /project \
-            --env TZ=UTC --env PYTHONUTF8=1 \
-            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory \
-            --env GIT_CONFIG_VALUE_0=/project \
-            --env RSTIMES_VALIDATION_PYTHON="${{ matrix.python.linux_python }}" \
-            "${{ matrix.platform.container }}" /bin/bash -e -c '
-              "$RSTIMES_VALIDATION_PYTHON" -m pip install --index-url https://pypi.org/simple packaging==26.3
-              "$RSTIMES_VALIDATION_PYTHON" -I -B tools/download_public.py "$@"
-            ' -- --platform-id "${{ matrix.platform.id }}" --python-minor "${{ matrix.python.minor }}" ${{ matrix.python.free_threaded && '--free-threaded --internal-polars .local/internal-polars-wheels' || '' }}
+          python3 -I -B - <<'PYCODE'
+          import os
+          if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+              raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+          import hashlib
+          import json
+          import re
+          import time
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+          from urllib.parse import quote, urlsplit
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise SystemExit("Unexpected HTTP redirect")
+
+          opener = urllib.request.build_opener(NoRedirect)
+          bundle = Path("bundle")
+
+          def read_file(path):
+              if path.is_symlink() or not path.is_file():
+                  raise SystemExit(f"Invalid metadata: {path}")
+              return path.read_bytes()
+
+          data = read_file(bundle / "release-manifest.json")
+          if hashlib.sha256(data).hexdigest() != os.environ["EXPECTED_MANIFEST_SHA256"]:
+              raise SystemExit("Manifest digest mismatch")
+          manifest = json.loads(data)
+          version = manifest["version"]
+          if (manifest["source_commit"] != os.environ["EXPECTED_SOURCE_COMMIT"]
+                  or "v" + version != os.environ["GITHUB_REF_NAME"]):
+              raise SystemExit("Wrong source or tag")
+          rows = manifest["wheels"] + manifest["sdists"]
+          expected = {row["filename"]: row for row in rows}
+          if len(manifest["wheels"]) != 40 or len(manifest["sdists"]) != 1 or len(expected) != 41:
+              raise SystemExit("Expected 40 wheels and one sdist")
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", version):
+              raise SystemExit("Invalid release version")
+          for group, suffix in (("wheels", ".whl"), ("sdists", ".tar.gz")):
+              for row in manifest[group]:
+                  if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", row["filename"])
+                          or not row["filename"].endswith(suffix)
+                          or not re.fullmatch("[0-9a-f]{64}", row["sha256"])
+                          or type(row["size"]) is not int or row["size"] < 0):
+                      raise SystemExit("Invalid distribution metadata")
+          endpoint = "https://pypi.org/pypi/rsTimes/" + quote(version, safe="") + "/json"
+
+          def read_index():
+              with opener.open(endpoint, timeout=30) as response:
+                  current = json.load(response)
+              if not isinstance(current["urls"], list):
+                  raise SystemExit("Expected a PyPI file list")
+              files = {}
+              for row in current["urls"]:
+                  name = row["filename"]
+                  if (name in files or name not in expected or row["digests"]["sha256"] != expected[name]["sha256"]
+                          or row.get("yanked") is not False or type(row.get("size")) is not int
+                          or row["size"] != expected[name]["size"]):
+                      raise SystemExit(f"Unexpected or conflicting PyPI file: {name}")
+                  if name.endswith(".tar.gz") or "url" in row:
+                      url = row["url"]
+                      parsed = urlsplit(url)
+                      if (parsed.scheme != "https" or parsed.netloc != "files.pythonhosted.org"
+                              or any(ord(char) <= 32 for char in url)):
+                          raise SystemExit("Unexpected distribution origin")
+                  if (row.get("packagetype") == "sdist") != name.endswith(".tar.gz"):
+                      raise SystemExit("Unexpected distribution type")
+                  files[name] = row
+              return files
+
+          sums = "".join(row["sha256"] + "  dist/" + row["filename"] + "\n" for row in rows)
+          if read_file(bundle / "SHA256SUMS") != sums.encode():
+              raise SystemExit("Checksum list mismatch")
+          source, = manifest["sdists"]
+          name = source["filename"]
+          evidence = Path("evidence")
+          evidence.mkdir(exist_ok=True)
+          receipt = evidence / "pypi-readback.json"
+          report = {"version": version, "status": "FAIL", "manifest_sha256": os.environ["EXPECTED_MANIFEST_SHA256"]}
+          for attempt in range(1, 11):
+              report["attempt"] = attempt
+              try:
+                  files = read_index()
+                  report["missing"] = sorted(expected.keys() - files.keys())
+                  if not report["missing"]:
+                      url = files[name]["url"]
+                      digest = hashlib.sha256()
+                      size = 0
+                      with opener.open(url, timeout=30) as response:
+                          while chunk := response.read(1024 * 1024):
+                              size += len(chunk)
+                              if size > source["size"]:
+                                  raise SystemExit("Oversized sdist")
+                              digest.update(chunk)
+                      if size != source["size"] or digest.hexdigest() != source["sha256"]:
+                          raise SystemExit("Source archive readback mismatch")
+                      report.update(status="PASS", files=sorted(files), sdist=name, size=size, sha256=digest.hexdigest())
+                      break
+              except urllib.error.HTTPError as error:
+                  if error.code != 404 and not 500 <= error.code < 600:
+                      raise
+              except urllib.error.URLError as error:
+                  if not isinstance(error.reason, TimeoutError):
+                      raise
+              except TimeoutError:
+                  print(f"PyPI readback attempt {attempt} timed out")
+              finally:
+                  receipt.write_text(json.dumps(report, indent=2) + "\n")
+              if attempt < 10:
+                  time.sleep(15)
+          else:
+              raise SystemExit("Incomplete PyPI readback after ten attempts")
+          PYCODE
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: pypi-install-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.platform.id }}-${{ matrix.python.label }}
-          path: evidence/
-          if-no-files-found: error
+          name: pypi-readback-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/pypi-readback.json
+          if-no-files-found: warn
           retention-days: 7

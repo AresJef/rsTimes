@@ -5,6 +5,9 @@ import pytest
 from rstimes import Pydt
 from cytimes import Pydt as Official
 
+pytestmark = pytest.mark.oracle
+
+
 CALLS=[('to_year',(1,2,29)),('to_curr_year',('Sep',31)),('to_prev_year',()),('to_next_year',()),
  ('to_quarter',(1,2,31)),('to_curr_quarter',(3,31)),('to_prev_quarter',()),('to_next_quarter',()),
  ('to_month',(-2,)),('to_curr_month',(31,)),('to_prev_month',()),('to_next_month',()),
@@ -68,4 +71,3 @@ def test_integer_roles_no_longer_truncate_floats():
  for n in (float('nan'),float('inf')):
   with pytest.raises(TypeError):p.to_day(n)
  with pytest.raises(OverflowError):p.to_day(1<<40)
-

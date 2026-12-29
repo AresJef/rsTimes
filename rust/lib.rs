@@ -96,14 +96,32 @@ fn _free_threaded_build() -> bool {
 /// Propagates type registration and descriptor installation errors.
 #[pymodule(gil_used = false)]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add(
-        "_DIFF_UNITS",
-        pyo3::types::PyTuple::new(module.py(), boundary_count::Bucket::SPELLINGS)?,
-    )?;
-    module.add(
-        "_DIFF_INCLUSIVE",
-        pyo3::types::PyTuple::new(module.py(), boundary_count::Inclusive::SPELLINGS)?,
-    )?;
+    for (name, spellings) in [
+        ("_STORAGE_UNITS", rstimes_core::epoch::Unit::SPELLINGS),
+        (
+            "_POLARS_STORAGE_UNITS",
+            rstimes_core::epoch::Unit::POLARS_SPELLINGS,
+        ),
+        ("_DIFF_UNITS", boundary_count::Bucket::SPELLINGS),
+        ("_PYDT_DIFF_UNITS", boundary_count::Bucket::PYDT_SPELLINGS),
+        ("_DIFF_INCLUSIVE", boundary_count::Inclusive::SPELLINGS),
+        (
+            "_DATE_RANGE_INCLUSIVE",
+            range_generate::Inclusive::SPELLINGS,
+        ),
+        ("_ISO_TIMESPECS", temporal_output::TIMESPEC_SPELLINGS),
+        ("_PYDT_ROUND_FREQS", period::Period::PYDT_ROUND_SPELLINGS),
+        (
+            "_AMBIGUOUS_STRATEGIES",
+            rstimes_core::zone::policies::Ambiguous::SPELLINGS,
+        ),
+        (
+            "_NONEXISTENT_STRATEGIES",
+            rstimes_core::zone::policies::Nonexistent::SPELLINGS,
+        ),
+    ] {
+        module.add(name, pyo3::types::PyTuple::new(module.py(), spellings)?)?;
+    }
     delta::configure_names(module.py());
     module.add_class::<delta::Delta>()?;
     numeric::configure(module)?;
@@ -111,7 +129,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     state::configure(module.py())?;
     localization::configure(module)?;
     module.add_function(wrap_pyfunction!(numpy_scalar::_numpy_date_codes, module)?)?;
+    // parser::configure completes PyDateTime_IMPORT before zone caches can reenter.
     parser::configure(module)?;
+    host_zone::configure(module)?;
+    module.add_function(wrap_pyfunction!(host_zone::_zoneinfo_is_named, module)?)?;
     pydt::configure(module)?;
     pydt_compare::configure(module)?;
     epoch::configure(module)?;

@@ -6,6 +6,8 @@ import pytest
 
 from rstimes import Delta, Pydt
 
+pytestmark = pytest.mark.core
+
 
 class StoredText(str):
     def __str__(self):
@@ -19,7 +21,13 @@ class PassiveText(str):
     pass
 
 
-@pytest.fixture(params=("Pydt", "Pddt", "Pldt", "Pddt range", "Pldt range"))
+@pytest.fixture(params=(
+    "Pydt",
+    pytest.param("Pddt", marks=pytest.mark.pandas),
+    pytest.param("Pldt", marks=pytest.mark.polars),
+    pytest.param("Pddt range", marks=pytest.mark.pandas),
+    pytest.param("Pldt range", marks=pytest.mark.polars),
+))
 def timezone_boundary(request):
     entry = request.param
     if entry == "Pydt":
@@ -64,7 +72,7 @@ def test_timezone_callback_preserves_original_exception():
     assert "kept note" in observed.value.__notes__
 
 
-@pytest.fixture(params=("Pydt", "Pddt"))
+@pytest.fixture(params=("Pydt", pytest.param("Pddt", marks=pytest.mark.pandas)))
 def selector(request):
     if request.param == "Pydt":
         return Pydt(2024, 1, 1)
@@ -95,6 +103,7 @@ def test_selector_text_is_shown_once(selector, kind, method, field):
     getattr(selector, method)(*args)
 
 
+@pytest.mark.pandas
 @pytest.mark.parametrize("method", ("is_month", "to_year"))
 def test_pddt_column_position_and_iterator_identity(method):
     pytest.importorskip("pandas")
@@ -141,6 +150,7 @@ def test_delta_unrecognized_keywords_have_bounded_escaped_previews(additional):
     assert_native_preview(str(observed.value), "unexpected keyword argument ", value)
 
 
+@pytest.mark.polars
 @pytest.mark.parametrize("query", ("to_year", "to_weekday"))
 def test_native_pldt_name_preview_for_eager_and_actual_expr(query):
     pl = pytest.importorskip("polars")

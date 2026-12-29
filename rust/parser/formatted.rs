@@ -69,15 +69,13 @@ pub(crate) struct Context<'a> {
 impl<'a> Context<'a> {
     /// Prepare shared ownership once, without caching user word meanings by identity.
     pub(crate) fn prepare(format: &'a Format, cfg: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let rules = FormatRules::prepare(cfg)?;
         if format.native.needs_locale() {
             return Err(crate::error_context::value_error(
                 "this format requires prepared LC_TIME templates",
             ));
         }
-        Ok(Self {
-            format,
-            rules: FormatRules::prepare(cfg)?,
-        })
+        Ok(Self { format, rules })
     }
 }
 
@@ -154,24 +152,20 @@ fn format_error(
     preview: impl FnOnce() -> PyResult<String>,
 ) -> PyErr {
     match error {
-        FormatError::Mismatch => {
+        FormatError::Parse(message) => {
             let description = || -> PyResult<String> {
                 let value = preview()?;
-                let label = format.native.label();
-                let points = &label[..label.len().min(120)];
-                let ordinary: Option<String> =
-                    points.iter().map(|&point| char::from_u32(point)).collect();
-                let label = match ordinary {
-                    Some(label) => format!("{label:?}"),
-                    None => crate::error_context::preview(
-                        crate::parser::text::unicode(py, points)?.as_any(),
-                    )?,
-                };
-                Ok(format!("time data {value} does not match format {label}"))
+                let label = crate::error_context::preview_codepoints(py, format.native.label())?;
+                Ok(format!(
+                    "time data {value} does not match format {label}: {message}"
+                ))
             };
-            description().map_or_else(|error| error, crate::error_context::value_error)
+            description().map_or_else(
+                |error| error,
+                |message| crate::error_context::domain(py, "ParseError", message),
+            )
         }
-        FormatError::Value(message) => crate::error_context::value_error(message),
+        FormatError::Format(message) => crate::error_context::value_error(message),
         FormatError::Overflow(message) => crate::error_context::overflow(message),
         FormatError::Runtime(message) => crate::error_context::runtime(message),
     }

@@ -41,7 +41,7 @@ fn _pddt_strptime<'py>(
     let mut read = |rows: &mut Rows, value: &Bound<'py, PyAny>| -> PyResult<()> {
         if let Ok(text) = value.cast::<PyString>() {
             if super::prepare::missing_text(text) {
-                rows.missing();
+                rows.missing()?;
                 return Ok(());
             }
             let view = TextView::new(text);
@@ -52,7 +52,7 @@ fn _pddt_strptime<'py>(
             .into_epoch()?;
             rows.push(py, parsed, false)
         } else if super::arguments::date_missing(value)? {
-            rows.missing();
+            rows.missing()?;
             Ok(())
         } else {
             Err(crate::error_context::type_error(
@@ -60,40 +60,36 @@ fn _pddt_strptime<'py>(
             ))
         }
     };
+    crate::date_input::reject_binary_buffer(data)
+        .map_err(|error| crate::error_context::argument(py, error, entry, "dtstr", data))?;
     let scalar = !column
         && (data.is_instance_of::<PyString>()
             || super::arguments::date_missing(data)?
             || crate::py_ffi::has_index(data)
             || crate::py_ffi::is_date(data)
-            || crate::numeric::supported_float(data)
-            || data.is_instance_of::<pyo3::types::PyBytes>()
-            || data.is_instance_of::<pyo3::types::PyByteArray>());
+            || crate::numeric::supported_float(data));
     if scalar {
         let size = size.ok_or_else(|| {
             crate::error_context::value_error("a scalar strptime input requires size")
         })?;
         read(&mut rows, data)
             .map_err(|e| crate::error_context::argument(py, e, entry, "dtstr", data))?;
+        Rows::check_capacity(size)?;
         if size > 1
             && policy.is_scalar()
-            && target.is_none_or(|zone| zone.is_none())
-            && rows.sources[0].zone == 0
-            && let Some(wall) = rows.values[0]
+            && super::common::standard_source(py, &rows.zones[rows.sources[0].zone])
+            && target.is_none_or(super::common::standard_zone)
         {
-            Rows::check_capacity(size)?;
-            let unit = requested.unwrap_or(rows.unit);
-            let packed = PyBytes::new_with(py, size * 8, |out| {
-                let tick = super::common::pack_tick(wall, unit, false)
-                    .map_err(|error| super::common::pack_error(py, error, entry, 0))?;
-                let bytes = tick.to_ne_bytes();
-                for cell in out.as_chunks_mut::<8>().0 {
-                    *cell = bytes;
-                }
-                Ok(())
-            })?;
-            return Ok((packed, unit.name(), py.None()));
+            let (packed, unit, zone) =
+                finish_truncated(py, rows, requested, target, entry, &policy)?;
+            return Ok((
+                super::common::broadcast_tick(py, &packed, size)?,
+                unit,
+                zone,
+            ));
         }
-        rows.reserve(size)?;
+        policy.check_len(size)?;
+        rows.reserve(size.saturating_sub(1))?;
         rows.empty_zone = rows.sources[0].zone;
         rows.values.resize(size, rows.values[0]);
         rows.sources.resize(size, rows.sources[0]);

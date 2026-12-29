@@ -1,7 +1,7 @@
 //! Native numeric formatting and a prepared, explicit eager system adapter.
 use super::finish::{Failure, Kind};
 use crate::strftime_plan::Plan;
-use crate::temporal_zone::{Zone, ZoneError};
+use crate::temporal_zone::Zone;
 use polars::prelude::*;
 use serde::Deserialize;
 #[derive(Deserialize)]
@@ -51,80 +51,63 @@ pub fn execute(source: &Series, plan: &Plan) -> Result<Series, Failure> {
     } else {
         None
     };
-    if let Some(zone) = &zone
-        && needs_name
-        && (needs_wall || needs_offset)
-    {
-        return render_native(source, plan, digits, |instant| {
-            let (wall, offset, name) = zone.wall_offset_name(instant)?;
-            Ok((
-                if needs_wall { wall } else { instant },
-                needs_offset.then_some(offset),
-                Some(name),
-            ))
-        });
-    }
-    render_native(source, plan, digits, |instant| {
-        let (wall, offset) = match &zone {
-            Some(zone) if needs_wall && needs_offset => {
-                let (wall, offset) = zone.wall_and_offset(instant)?;
-                (wall, Some(offset))
-            }
-            Some(zone) if needs_wall => (zone.wall(instant)?, None),
-            Some(zone) if needs_offset => (instant, Some(zone.offset_seconds(instant)?)),
-            _ => (instant, None),
-        };
-        let name = if needs_name {
-            zone.as_ref()
-                .map(|zone| zone.abbreviation(instant))
-                .transpose()?
-        } else {
-            None
-        };
-        Ok((wall, offset, name))
-    })
-}
-
-/// Render the compiled format over exact native coordinates.
-pub fn render_native(
-    source: &Series,
-    plan: &Plan,
-    digits: u8,
-    fields: impl Fn(i128) -> Result<(i128, Option<i32>, Option<String>), ZoneError>,
-) -> Result<Series, Failure> {
     let mut output = StringChunkedBuilder::new(source.name().clone(), source.len());
     let mut text = String::new();
     super::input::visit_nanos(source, |row, value| {
-        let result = (|| {
-            let Some(instant) = value else {
-                output.append_null();
-                return Ok(());
-            };
-            let (wall, offset, name) = fields(instant)?;
+        let Some(instant) = value else {
+            output.append_null();
+            return Ok(());
+        };
+        let mut render = |wall, offset: Option<i32>, name: Option<&str>| -> Result<(), Failure> {
             plan.render_into(
                 wall,
                 digits,
                 offset.map(|s| i64::from(s) * 1_000_000),
-                name.as_deref(),
+                name,
                 &mut text,
             )?;
-            // The builder copies the bytes before the call-local scratch is reused.
             output.append_value(text.as_str());
             Ok(())
+        };
+        let result = (|| match &zone {
+            Some(zone) if needs_name => zone.wall_offset_name(instant, |wall, offset, name| {
+                render(
+                    if needs_wall { wall } else { instant },
+                    needs_offset.then_some(offset),
+                    Some(name),
+                )
+            })?,
+            Some(zone) => {
+                let (wall, offset) = zone.wall_and_offset(instant)?;
+                render(
+                    if needs_wall { wall } else { instant },
+                    needs_offset.then_some(offset),
+                    None,
+                )
+            }
+            None => render(instant, None, None),
         })();
-        result.map_err(|e: Failure| e.at(row))
+        result.map_err(|error| error.at(row))
     })?;
     Ok(output.finish().into_series())
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Kwargs) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==1,InvalidOperation:"strftime requires one temporal source");
+    crate::wire::plan_ensure!(
+        "strftime",
+        fields.len() == 1,
+        "strftime requires one temporal source"
+    );
     prepared(kwargs.prepared).map_err(|e| e.polars("Pldt.strftime"))?;
     meta(&fields[0]).map_err(|e| e.polars("Pldt.strftime"))
 }
 /// Evaluate the strftime expression on native Series.
 pub fn pldt_strftime(inputs: &[Series], kwargs: Kwargs) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==1,InvalidOperation:"strftime requires one temporal source");
+    crate::wire::plan_ensure!(
+        "strftime",
+        inputs.len() == 1,
+        "strftime requires one temporal source"
+    );
     let plan = prepared(kwargs.prepared).map_err(|e| e.polars("Pldt.strftime"))?;
     execute(&inputs[0], &plan).map_err(|e| e.polars("Pldt.strftime"))
 }

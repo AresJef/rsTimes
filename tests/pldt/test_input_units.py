@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 def ticks(value):
     return value.to_physical().to_list()
@@ -63,6 +65,7 @@ def test_wide_unsigned_owned_ticks_do_not_alias_numpy_input():
     assert (copied.name, ticks(copied)) == ("event", [1, 2, 2**63 - 1])
 
 
+@pytest.mark.arrow
 @pytest.mark.parametrize("dtype,type_code", [
     (pl.Int8, "b"), (pl.Int16, "h"), (pl.Int32, "i"), (pl.UInt64, "Q"),
 ])
@@ -374,12 +377,15 @@ def test_as_unit_preserves_original_business_constructor_exception():
     source = Business([1000, None], unit="ns")
     Business.refuse = True
     for owner in (source, source.pldt):
+        previous = marker.__notes__.copy()
         with pytest.raises(ValueError) as captured:
             owner.as_unit("us", round_ok=False)
         assert captured.value is marker
         assert marker.args == ("business constructor refused",)
         assert marker.__cause__ is cause
-        assert marker.__notes__ == ["application note"]
+        assert marker.__notes__[:-1] == previous
+        entry = marker.__notes__[-1]
+        assert "as_unit()" in entry and "data=" in entry
 
 
 def test_as_unit_expr_error_keeps_the_verified_batch_local_position():
@@ -442,7 +448,7 @@ def test_numpy_dimension_is_value_error(data):
         Pldt(data)
 
 
-@pytest.mark.parametrize("value,error", [(True, TypeError), (np.bool_(False), TypeError), (1.5, ValueError), (float("inf"), OverflowError), (b"1970", TypeError)])
+@pytest.mark.parametrize("value,error", [(True, TypeError), (np.bool_(False), TypeError), (1.5, TypeError), (float("inf"), TypeError), (b"1970", TypeError)])
 def test_numeric_and_element_roles(value, error):
     with pytest.raises(error):
         Pldt([value])
@@ -623,9 +629,12 @@ def test_numpy_multiplier_and_generic_missing():
 
 def test_numpy_float_roles_follow_real_type_identity():
     for kind in (np.float16, np.float32, np.float64):
-        assert ticks(Pldt(np.array([1.0, -1.0, np.nan], dtype=kind))) == [1, -1, None]
+        with pytest.raises(TypeError, match=r"data\[0\]"):
+            Pldt(np.array([1.0, -1.0, np.nan], dtype=kind))
+        assert ticks(Pldt(np.array([np.nan], dtype=kind))) == [None]
     if np.longdouble is np.float64:
-        assert ticks(Pldt(np.array([1.0], dtype=np.longdouble))) == [1]
+        with pytest.raises(TypeError):
+            Pldt(np.array([1.0], dtype=np.longdouble))
     else:
         for values in ([], [1.0]):
             with pytest.raises(TypeError):
@@ -636,3 +645,87 @@ def test_numpy_float_roles_follow_real_type_identity():
 def test_empty_still_checks_actual_options(option, value, error):
     with pytest.raises(error):
         Pldt([], **{option: value})
+
+
+class Binary(bytes):
+    pass
+
+
+class MutableBinary(bytearray):
+    pass
+
+
+@pytest.mark.parametrize("invalid", [
+    1, b"12", None, np.float32(1), Binary(b"12"), MutableBinary(b"12"), memoryview(b"12"),
+])
+def test_invalid_policy_precedes_size_periods_and_default(invalid):
+    class Count:
+        def __index__(self):
+            raise AssertionError("premature numeric callback")
+
+    with pytest.raises(TypeError, match="ambiguous"):
+        Pldt.fromseconds(0, size=Count(), ambiguous=invalid)
+    with pytest.raises(TypeError, match="ambiguous"):
+        Pldt.date_range("2024-01-01", periods=Count(), ambiguous=invalid)
+    with pytest.raises(TypeError, match="ambiguous"):
+        pl.col("event").pldt.parse(unit="us", default=Count(), ambiguous=invalid)
+
+
+def test_boolean_policy_iterator_is_accepted():
+    seconds = Pldt.fromseconds(0, size=2, ambiguous=iter([True, False]))
+    assert ticks(seconds) == [0, 0]
+    dates = Pldt.date_range("2024-01-01", periods=2, freq="D", ambiguous=iter([True, False]))
+    assert dates.to_list() == [datetime(2024, 1, 1), datetime(2024, 1, 2)]
+
+
+def test_unit_options_precede_receiver_metadata():
+    with pytest.raises(ValueError) as previous:
+        Pldt([0], unit="invalid")
+    error = previous.value
+    args = error.args
+    cause = error.__cause__ = LookupError("original cause")
+    error.add_note("original note")
+    reads = []
+
+    class Business(Pldt):
+        @property
+        def dtype(self):
+            reads.append("dtype")
+            raise error
+
+    source = Business([0])
+    with pytest.raises(ValueError, match="unit="):
+        source.as_unit("invalid")
+    with pytest.raises(TypeError, match="round_ok"):
+        source.as_unit("ns", round_ok=1)
+    assert reads == []
+    with pytest.raises(ValueError) as caught:
+        source.as_unit("ns")
+    assert reads == ["dtype"]
+    assert caught.value is error and error.args == args and error.__cause__ is cause
+    assert error.__notes__[:-1] == ["original note"]
+    assert error.__notes__[-1].startswith("Pldt.as_unit()")
+
+
+def test_position_without_preview_does_not_claim_null(monkeypatch):
+    from rstimes._pldt import tz
+    from rstimes.errors import _own_error
+
+    def unavailable():
+        raise _own_error(ValueError("unavailable"))
+
+    with pytest.raises(OverflowError, match=r"data\[0\]") as collision:
+        Pldt([-(1 << 63)], unit="ns").to_numpy()
+    assert "=None" not in str(collision.value)
+    monkeypatch.setattr(tz, "_local_zone", unavailable)
+    with pytest.raises(ValueError, match="local") as local:
+        Pldt([0], tz="UTC").is_local()
+    assert "=None" not in str(local.value)
+
+
+def test_period_and_range_frequency_errors():
+    with pytest.raises(TypeError, match="freq="):
+        Pldt([0]).pldt.round(1)
+    with pytest.raises(ValueError, match="freq=") as invalid:
+        Pldt.date_range("2024-01-01", periods=1, freq="\ud800")
+    assert isinstance(invalid.value.__cause__, UnicodeEncodeError)

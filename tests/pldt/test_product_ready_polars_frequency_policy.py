@@ -5,6 +5,8 @@ import polars as pl
 import pytest
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("operation", ("range","round","ceil","floor"))
 @pytest.mark.parametrize("mode", ("plain","passive","display"))
@@ -53,14 +55,15 @@ def test_polars_native_mask_prepared_once_and_expr_snapshot_preserved(expression
 @pytest.mark.parametrize("values,nonexistent,error,role", [
     ([1,0],"raise",TypeError,"ambiguous"), ([[True,False]],"raise",ValueError,"ambiguous"),
     ([True],"raise",ValueError,"ambiguous"), ([True,False],"invalid",ValueError,"nonexistent"),
-    ([True],"invalid",ValueError,"nonexistent"), ([1,0],"invalid",TypeError,"ambiguous"),
+    ([True],"invalid",ValueError,"nonexistent"), ([1,0],"invalid",ValueError,"nonexistent"),
     ([True,False],"raise",TypeError,"ambiguous")])
 def test_polars_mask_domain_shape_first_error_and_actual_collect(expression,values,nonexistent,error,role):
     dtype=object if values==[True,False] and nonexistent=="raise" else None
     mask=np.asarray(values,dtype=dtype)
     expected=pl.exceptions.ComputeError if expression and values==[True] and nonexistent=="raise" else error
-    with pytest.raises(expected,match=role):
+    with pytest.raises(expected, match=role) as caught:
         if expression:
             expr=pl.col("text").pldt.parse(unit="us",tz="America/New_York",ambiguous=mask,nonexistent=nonexistent)
             pl.DataFrame({"text":["2024-11-03T01:30"]*2}).lazy().select(expr).collect()
         else:Pldt(["2024-11-03T01:30"]*2,unit="us",tz="America/New_York",ambiguous=mask,nonexistent=nonexistent)
+    assert type(caught.value) is expected

@@ -11,6 +11,8 @@ import textwrap
 
 import pytest
 
+pytestmark = pytest.mark.core
+
 
 BOOTSTRAP = """
 import importlib.abc
@@ -34,7 +36,7 @@ def installed_process(source):
     """Execute assertions through a clean interpreter, outside the source tree."""
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", textwrap.dedent(source)],
-        cwd=Path(sys.prefix), text=True, capture_output=True, timeout=30,
+        cwd=Path(sys.prefix), text=True, encoding="utf-8", capture_output=True, timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -92,13 +94,17 @@ from rstimes import Configs, Delta
 entry = """ + repr(entry) + """
 owner, method = entry.split(".")
 try:
-    getattr({"Configs": Configs, "Delta": Delta}[owner], method)(object())
-except ImportError as error:
-    assert entry in str(error)
-    assert "rstimes[dateutil]" in str(error)
-    assert error.args == (str(error),)
-else:
-    raise AssertionError("missing explicit integration was not reported")
+    raise LookupError("outer")
+except LookupError:
+    try:
+        getattr({"Configs": Configs, "Delta": Delta}[owner], method)(object())
+    except ImportError as error:
+        assert entry in str(error)
+        assert "rstimes[dateutil]" in str(error)
+        assert error.args == (str(error),)
+        assert error.__cause__ is None and error.__suppress_context__ is True
+    else:
+        raise AssertionError("missing explicit integration was not reported")
 """)
 
 
@@ -120,13 +126,25 @@ assert attempts.count("dateutil") == 1
 """)
 
 
+@pytest.mark.polars
 def test_polars_epoch_adapter_does_not_require_dateutil():
     pytest.importorskip("polars")
     installed_process(BOOTSTRAP.replace(
         '{"dateutil", "pandas", "polars"}', '{"dateutil", "pandas"}'
     ) + """
 import polars as pl
-from rstimes import parse_to_epoch
+from rstimes import Pldt, parse_to_epoch
+assert Pldt([None]).is_null().all()
+try:
+    raise LookupError("outer")
+except LookupError:
+    try:
+        Pldt.date_range("2024-01-01", periods=2, freq="bh")
+    except ImportError as error:
+        assert "pandas" in str(error)
+        assert error.__cause__ is None and error.__suppress_context__ is True
+    else:
+        raise AssertionError("missing pandas was not reported")
 value = 1704164645123456789
 series = pl.Series("event", [value], dtype=pl.Int64).cast(pl.Datetime("ns"))
 assert parse_to_epoch(series, unit="ns") == value
@@ -165,6 +183,7 @@ else:
 """)
 
 
+@pytest.mark.dateutil
 def test_installed_dateutil_loads_only_for_the_explicit_adapter():
     pytest.importorskip("dateutil")
     installed_process("""

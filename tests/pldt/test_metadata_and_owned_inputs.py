@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Pldt
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize('zone,expected', [(None, None), ('UTC', timezone.utc),
     ('Etc/UTC', timezone.utc), ('Asia/Shanghai', ZoneInfo('Asia/Shanghai')),

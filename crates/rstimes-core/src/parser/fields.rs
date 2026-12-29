@@ -38,7 +38,12 @@ pub enum ParseError {
     /// A parser invariant failed.
     Assertion(String),
     /// Registered region token was not available.
-    UnknownRegion(Vec<u32>),
+    UnknownRegion {
+        /// Leading code points for escaped diagnostics.
+        prefix: Vec<u32>,
+        /// Full length in code points before truncation.
+        length: usize,
+    },
     /// More than one incompatible region appeared.
     ConflictingRegions(String, String),
 }
@@ -49,16 +54,35 @@ impl std::fmt::Display for ParseError {
             Self::Value(message) | Self::Overflow(message) | Self::Assertion(message) => {
                 f.write_str(message)
             }
-            Self::UnknownRegion(key) => {
+            Self::UnknownRegion { prefix, length } => {
+                let width = |&code: &u32| {
+                    char::from_u32(code).map_or_else(
+                        || format!("\\u{code:04x}").len(),
+                        |ch| ch.escape_debug().count(),
+                    )
+                };
+                let suffix =
+                    if *length > prefix.len() || prefix.iter().map(width).sum::<usize>() > 118 {
+                        format!("... (length {length})")
+                    } else {
+                        String::new()
+                    };
+                let mut remaining = 118 - suffix.len();
                 f.write_str("time zone '")?;
-                for &code in key.iter().take(120) {
+                for &code in prefix {
+                    let size = width(&code);
+                    if size > remaining {
+                        break;
+                    }
+                    remaining -= size;
                     if let Some(value) = char::from_u32(code) {
                         write!(f, "{}", value.escape_debug())?;
                     } else {
                         write!(f, "\\u{code:04x}")?;
                     }
                 }
-                f.write_str("' is not registered; register it with cfg.add_tzone()")
+                write!(f, "'{suffix}")?;
+                f.write_str(" is not registered; register it with cfg.add_tzone()")
             }
             Self::ConflictingRegions(key, previous) => {
                 write!(f, "conflicting time zones: {key:?} and {previous:?}")
@@ -76,7 +100,7 @@ pub type ParseResult<T> = Result<T, ParseError>;
 /// except a missing timezone returns -100_000.
 pub trait RuleLookup {
     /// Return one fused classification, or None to keep ordered per-rule queries.
-    fn classify(&mut self, _token: &[u32]) -> Option<super::rules::Classification> {
+    fn classify(&self, _token: &[u32]) -> Option<super::rules::Classification> {
         None
     }
 
@@ -141,8 +165,6 @@ impl<P: Policy> Policy for Nano<P> {
 pub trait Policy: Default + std::fmt::Debug {
     /// Storage policy for fractional seconds.
     type Fraction: Precision;
-    /// Whether to limit scanning to ISO grammar.
-    const ISO_ONLY: bool = false;
     /// Whether explicit fields and conflicts require validation.
     const STRICT: bool;
     /// Strict state is absent from the ordinary policy's type and storage.
@@ -174,21 +196,6 @@ impl Policy for Strict {
     }
     fn tracking_mut(&mut self) -> Option<&mut StrictTracking> {
         Some(&mut self.0)
-    }
-}
-
-/// Restrict a shared grammar policy to a fully recognized ISO prefix.
-#[derive(Debug, Default)]
-pub struct Iso<P: Policy>(P);
-impl<P: Policy> Policy for Iso<P> {
-    const STRICT: bool = P::STRICT;
-    const ISO_ONLY: bool = true;
-    type Fraction = P::Fraction;
-    fn tracking(&self) -> Option<&StrictTracking> {
-        self.0.tracking()
-    }
-    fn tracking_mut(&mut self) -> Option<&mut StrictTracking> {
-        self.0.tracking_mut()
     }
 }
 

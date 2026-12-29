@@ -7,9 +7,11 @@ import os
 import numpy as np
 import pandas as pd
 
-_PATH=Path(__file__).with_name('data')/'fixed-pandas3-ranges.json'
-_RECORD=os.environ.get('RSTIMES_RECORD_FIXED_PANDAS3')
-_DATA={} if _RECORD else json.loads(_PATH.read_text(encoding='utf-8'))['cases']
+if "RSTIMES_RECORD_FIXED_PANDAS3" in os.environ:
+    raise RuntimeError("Frozen pandas ranges are read-only. Use tools/record_fixed_pandas3.py.")
+
+_PATH = Path(__file__).with_name("data") / "fixed-pandas3-ranges.json"
+_DATA = json.loads(_PATH.read_text(encoding="utf-8"))["cases"]
 
 
 def _encode(value):
@@ -41,14 +43,5 @@ def _decode(value):
 
 def date_range(*args,**kwargs):
     key=json.dumps(_encode([list(args),kwargs]),sort_keys=True,separators=(',',':'))
-    if _RECORD:
-        assert pd.__version__=='3.0.6'
-        result=pd.date_range(*args,**kwargs)
-        item={'unit':result.unit,'ticks':result.asi8.tolist(),'freq':_encode(result.freq)}
-        if key in _DATA:assert _DATA[key]==item
-        _DATA[key]=item
-        _PATH.parent.mkdir(exist_ok=True)
-        _PATH.write_text(json.dumps({'pandas':'3.0.6','cases':_DATA},ensure_ascii=False,indent=2)+'\n')
-        return result
     item=_DATA[key]
     return SimpleNamespace(unit=item['unit'],asi8=np.array(item['ticks'],dtype='int64'),freq=_decode(item['freq']))

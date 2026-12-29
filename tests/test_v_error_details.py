@@ -2,14 +2,15 @@
 from datetime import datetime, timedelta, timezone, tzinfo
 from concurrent.futures import CancelledError
 from pathlib import Path
-import subprocess
-import sys
 import zoneinfo
 from dateutil.parser import parserinfo
 import pytest
 from rstimes import Configs, Delta, Pddt, Pydt, parse, parse_str, parse_to_epoch, from_unix_ms, to_unix_ms
 from rstimes import _native
 from rstimes.errors import ParseError, ConfigError
+from rstimes_test_support.subproc import run_isolated_python
+
+pytestmark = [pytest.mark.pandas, pytest.mark.dateutil]
 
 
 @pytest.mark.parametrize('operation', ['add', 'sub'])
@@ -50,10 +51,7 @@ except MemoryError as error:
 else:
     raise AssertionError('the real secondary failure was lost')
 '''
-    result = subprocess.run(
-        [sys.executable, '-I', '-c', script, operation, str(Path(_native.__file__).resolve())],
-        capture_output=True, text=True, check=False,
-    )
+    result = run_isolated_python('-c', script, operation, str(Path(_native.__file__).resolve()))
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -306,7 +304,52 @@ def test_invalid_unicode_zone_key_is_a_configuration_error_with_real_cause():
     assert 'key' in str(caught.value) and cfg.__reduce__()[2]==before
 
 
-@pytest.mark.parametrize('query',['_pydt_calendar','_pydt_flag'])
-def test_invalid_private_fixed_query_is_an_internal_runtime_error(query):
+def test_invalid_raw_calendar_opcode_is_an_internal_runtime_error():
     from rstimes import _native
-    with pytest.raises(RuntimeError):getattr(_native,query)(Pydt(2024,1,1),255)
+
+    with pytest.raises(RuntimeError, match="unknown native query"):
+        _native._pddt_query(bytes(8), "us", None, 255, "test")
+
+
+def test_pydt_fixed_calendar_queries_use_their_public_names():
+    value = Pydt(2024, 2, 29)
+    for name, expected in (("days_in_year", 366), ("day_of_quarter", 60),
+                           ("is_long_year", False), ("is_month", True)):
+        method = getattr(Pydt, name)
+        assert method.__name__ == name
+        result = method(value, 2) if name == "is_month" else method(value)
+        assert type(result) is type(expected) and result == expected
+
+
+@pytest.mark.parametrize("kind, code", [
+    (PermissionError, 13), (OSError, 5), (OSError, 22), (MemoryError, 1), (CancelledError, 1),
+])
+@pytest.mark.parametrize("entry", ["add_tzone", "set_tzone", "__setstate__"])
+def test_external_zone_lookup_failure_rolls_back_config(monkeypatch, kind, code, entry):
+    cfg = Configs()
+    cfg.add_tzone("Asia/Shanghai")
+    before = cfg.__reduce__()[2]
+    key = "Uncached/Config"
+    calls = []
+    error = kind(code, "lookup")
+    args = error.args
+    cause = LookupError("source")
+    error.__cause__ = cause
+    error.add_note("original")
+
+    def fail(name):
+        calls.append(name)
+        raise error
+
+    monkeypatch.setattr(zoneinfo, "ZoneInfo", fail)
+    argument = {"add_tzone": key, "set_tzone": {key}, "__setstate__": (*before[:5], {key})}
+    with pytest.raises(kind) as caught:
+        getattr(cfg, entry)(argument[entry])
+    assert caught.value is error and calls == [key]
+    assert error.args == args and error.__cause__ is cause
+    assert error.__notes__[0] == "original"
+    if isinstance(error, OSError):
+        assert len(error.__notes__) == 2 and entry in error.__notes__[1]
+    else:
+        assert error.__notes__ == ["original"]
+    assert cfg.__reduce__()[2] == before

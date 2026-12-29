@@ -13,17 +13,19 @@ pub enum Unit {
     /// Whole nanoseconds.
     Nanosecond,
 }
+options!(
+    Unit,
+    CoreError, CoreError::value("unit must be 's', 'ms', 'us' or 'ns'"),
+    "s" => Self::Second,
+    "ms" => Self::Millisecond,
+    "us" => Self::Microsecond,
+    "ns" => Self::Nanosecond,
+);
+
 impl Unit {
-    /// Validate a public unit name before processing any input.
-    pub fn parse(value: &str) -> Result<Self, CoreError> {
-        match value {
-            "s" => Ok(Self::Second),
-            "ms" => Ok(Self::Millisecond),
-            "us" => Ok(Self::Microsecond),
-            "ns" => Ok(Self::Nanosecond),
-            _ => Err(CoreError::value("unit must be 's', 'ms', 'us' or 'ns'")),
-        }
-    }
+    /// Polars has no whole-second storage resolution.
+    pub const POLARS_SPELLINGS: &'static [&'static str] = Self::SPELLINGS.split_at(1).1;
+
     /// Exact denominator for seconds measured in this resolution.
     pub fn ticks_per_second(self) -> u64 {
         (1_000_000_000 / self.nanos()) as u64
@@ -72,10 +74,10 @@ impl Unit {
     #[inline]
     pub fn name(self) -> &'static str {
         match self {
-            Self::Second => "s",
-            Self::Millisecond => "ms",
-            Self::Microsecond => "us",
-            Self::Nanosecond => "ns",
+            Self::Second => Self::SPELLINGS[0],
+            Self::Millisecond => Self::SPELLINGS[1],
+            Self::Microsecond => Self::SPELLINGS[2],
+            Self::Nanosecond => Self::SPELLINGS[3],
         }
     }
 }
@@ -179,10 +181,12 @@ impl NumpyUnit {
     /// The input is an i64 tick times a positive i32 multiplier.
     pub fn split_days(self, ticks: i128) -> (i128, u64) {
         const DAY_NS: i128 = 86_400_000_000_000;
-        let scale = self.average_duration_scale();
-        if self == Self::Week {
-            return (ticks * 7, 0);
+        match self {
+            Self::Day => return (ticks, 0),
+            Self::Week => return (ticks * 7, 0),
+            _ => {}
         }
+        let scale = self.average_duration_scale();
         if scale > DAY_NS {
             let seconds = ticks * (scale / 1_000_000_000);
             return (
@@ -282,6 +286,57 @@ pub fn decode_numpy_ticks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_projection_floors_signed_remainders_at_every_resolution() {
+        for nanos in [
+            i128::MIN,
+            i128::MIN + 1,
+            i128::from(i64::MIN) - 1,
+            i128::from(i64::MIN),
+            -1001,
+            -1000,
+            -999,
+            -1,
+            0,
+            1,
+            999,
+            1000,
+            1001,
+            i128::from(i64::MAX),
+            i128::from(i64::MAX) + 1,
+            i128::MAX,
+        ] {
+            for (unit, scale) in [
+                (Unit::Second, 1_000_000_000),
+                (Unit::Millisecond, 1_000_000),
+                (Unit::Microsecond, 1000),
+                (Unit::Nanosecond, 1),
+            ] {
+                let expected = nanos / scale - i128::from(nanos % scale < 0);
+                assert_eq!(unit.ticks(nanos), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn wide_leap_day_preserves_the_last_nanosecond() {
+        let days = crate::calendar::ordinal(2400, 2, 29) - 719_163;
+        let midnight = i128::from(days + 1) * 86_400_000_000_000;
+        assert_eq!(midnight, 13_574_649_600_000_000_000);
+        assert_eq!(
+            Unit::Microsecond.ticks(midnight - 1),
+            13_574_649_599_999_999
+        );
+        assert_eq!(Unit::Nanosecond.ticks(midnight - 1), midnight - 1);
+    }
+
+    #[test]
+    fn day_ticks_preserve_wide_signed_counts() {
+        for ticks in [i128::from(i64::MIN) * 2, -1, 0, 1, i128::from(i64::MAX) * 2] {
+            assert_eq!(NumpyUnit::Day.split_days(ticks), (ticks, 0));
+        }
+    }
 
     #[test]
     fn wide_year_overflow_uses_the_native_error_channel() {

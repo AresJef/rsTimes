@@ -4,6 +4,9 @@ import numpy as np
 import pytest
 from rstimes import Configs, Pydt
 
+pytestmark = pytest.mark.core
+
+
 NAMES = (("jump", None), ("pertain", None), ("utc", None), ("tzoffset", 3600),
          ("month", 2), ("weekday", 3), ("hms", 1), ("ampm", 1))
 
@@ -76,6 +79,7 @@ def test_commit_recheck_keeps_callback_edit_and_rejects_new_conflict() -> None:
     assert cfg.month == before and cfg.weekday["roleword"] == 3
 
 
+@pytest.mark.polars
 def test_stored_token_edits_keep_copy_and_existing_expr_snapshot() -> None:
     pl = pytest.importorskip("polars")
     cfg = Configs()
@@ -99,6 +103,7 @@ class HashWord(StoredWord):
         return str.__hash__(self)
 
 
+@pytest.mark.dateutil
 @pytest.mark.parametrize("source,target", (("JUMP", "jump"), ("PERTAIN", "pertain"),
     ("UTCZONE", "utc"), ("TZOFFSET", "tzoffset"), ("MONTHS", "month"),
     ("WEEKDAYS", "weekday"), ("HMS", "hms"), ("AMPM", "ampm")))
@@ -118,6 +123,7 @@ def test_parserinfo_prepares_tokens_before_own_table_hash(source: str, target: s
     assert getattr(cfg, target) == expected
 
 
+@pytest.mark.dateutil
 def test_parserinfo_keeps_real_source_dictionary_export() -> None:
     parserinfo = pytest.importorskip("dateutil.parser").parserinfo
     calls = []

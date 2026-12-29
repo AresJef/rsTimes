@@ -1,11 +1,13 @@
 //! Shared nanosecond parser result, before Python datetime/array construction.
-use crate::parser::Truth;
-use crate::parser::fields::{Fields, Iso, Lenient, Nano, Policy, Strict};
+use crate::parser::Flag;
+use crate::parser::fields::{Fields, Lenient, Nano, Policy, Strict};
 
+use crate::error_context::{argument, external, type_error, value_error};
 use polars::prelude::TimeUnit;
 use pyo3::prelude::*;
-use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString, PyTzInfoAccess};
-use pyo3::{Borrowed, ffi};
+use pyo3::types::PyTzInfo;
+use pyo3::types::{PyDateTime, PyDelta, PyDeltaAccess, PyInt, PyString, PyTzInfoAccess};
+use pyo3::{Borrowed, ffi, intern};
 use pyo3_polars::PySeries;
 use pyo3_polars::export::polars_arrow::temporal_conversions::{
     timestamp_ms_to_datetime_opt, timestamp_us_to_datetime_opt,
@@ -33,14 +35,39 @@ pub(crate) fn parse_unit(value: &str) -> PyResult<Unit> {
 #[derive(Clone, Copy)]
 enum EpochUnit<'a, 'py> {
     Known(Unit),
-    Deferred(Borrowed<'a, 'py, PyString>),
+    Supplied(Borrowed<'a, 'py, PyAny>),
 }
 
 impl<'a, 'py> FromPyObject<'a, 'py> for EpochUnit<'a, 'py> {
     type Error = PyErr;
 
     fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        let text = value.cast::<PyString>()?;
+        Ok(Self::Supplied(value))
+    }
+}
+
+enum CheckedUnit<'a, 'py> {
+    Known(Unit),
+    Deferred(Borrowed<'a, 'py, PyString>),
+}
+
+impl<'a, 'py> EpochUnit<'a, 'py> {
+    #[inline]
+    fn checked(self, parameter: &str) -> PyResult<CheckedUnit<'a, 'py>> {
+        match self {
+            Self::Known(unit) => Ok(CheckedUnit::Known(unit)),
+            Self::Supplied(value) => Self::checked_supplied(value, parameter),
+        }
+    }
+
+    #[inline(never)]
+    fn checked_supplied(
+        value: Borrowed<'a, 'py, PyAny>,
+        parameter: &str,
+    ) -> PyResult<CheckedUnit<'a, 'py>> {
+        let text = value.cast::<PyString>().map_err(|_| {
+            crate::error_context::expected_type(&value, "parse_to_epoch", parameter, "a str")
+        })?;
         let view = crate::parser::text::TextView::new(&text);
         if view.len() <= 2 {
             let unit = match view.as_ascii_str() {
@@ -51,35 +78,31 @@ impl<'a, 'py> FromPyObject<'a, 'py> for EpochUnit<'a, 'py> {
                 _ => None,
             };
             if let Some(unit) = unit {
-                return Ok(Self::Known(unit));
+                return Ok(CheckedUnit::Known(unit));
             }
         }
-        // Match the former &str binding, including subclass/native-text
-        // semantics, type errors and Unicode encoding errors with their notes.
-        text.to_str()?;
-        Ok(Self::Deferred(text))
+        Ok(CheckedUnit::Deferred(text))
     }
 }
 
-impl EpochUnit<'_, '_> {
+impl CheckedUnit<'_, '_> {
     #[inline]
-    fn resolve(self, py: Python<'_>, parameter: &str) -> PyResult<Unit> {
+    fn resolve(self, parameter: &str) -> PyResult<Unit> {
         match self {
             Self::Known(unit) => Ok(unit),
-            Self::Deferred(text) => {
-                let word = text.to_str()?;
-                parse_unit(word).map_err(|error| {
-                    crate::error_context::argument(
-                        py,
-                        error,
-                        "parse_to_epoch",
-                        parameter,
-                        &PyString::new(py, word).into_any(),
-                    )
-                })
-            }
+            Self::Deferred(text) => resolve_deferred(parameter, text),
         }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn resolve_deferred(parameter: &str, text: Borrowed<'_, '_, PyString>) -> PyResult<Unit> {
+    crate::error_context::argument_text(&text, parameter)
+        .and_then(parse_unit)
+        .map_err(|error| {
+            crate::error_context::unicode_argument(&text, error, "parse_to_epoch", parameter)
+        })
 }
 
 /// Convert numeric ticks directly at nanosecond precision, keeping whole ticks exact.
@@ -119,16 +142,23 @@ fn from_fields<P: Policy>(
     let f = &parsed.fields;
     let region = parsed.region.as_deref().filter(|_| !ignoretz);
     if let Some(region) = region.filter(|zone| zone.fixed_offset_us.is_none()) {
-        return from_region_fields(py, f, region, default, parsed.default_date);
+        return from_region_fields(
+            py,
+            f,
+            region,
+            parsed.region_visible,
+            default,
+            parsed.default_date,
+        );
     }
     let completed = crate::parser::complete(f, parsed.default_date)?;
     if completed[2] < 1 {
-        return Err(crate::error_context::value_error(
+        return Err(crate::error_context::overflow(
             "parsed date is outside the supported calendar range",
         ));
     }
     let (mut ns, unit) =
-        crate::civil::text_coordinates(completed, f).map_err(crate::error_context::value_error)?;
+        crate::civil::text_coordinates(completed, f).map_err(crate::error_context::overflow)?;
     let zone = if let Some(region) = region {
         // Only a configuration-time proof reaches this branch. Retain the
         // actual zone identity for array consumers, without a date carrier.
@@ -163,24 +193,29 @@ fn from_region_fields<P: Policy>(
     py: Python<'_>,
     f: &Fields<P>,
     region: &crate::parser::zones::RegisteredZone,
+    region_visible: bool,
     default: Option<&Bound<'_, PyAny>>,
     default_date: Option<[i32; 3]>,
 ) -> PyResult<Parsed> {
     let values = crate::parser::complete(f, default_date)?;
-    let date = crate::parser::zones::resolve(py, region, values, default)?;
+    let date = crate::parser::zones::resolve(py, region, region_visible, values, default)?;
     // resolve creates an exact builtin datetime with these checked fields.
     // Keep that necessary callback receiver and its single real offset read,
     // without reclassifying the freshly constructed date through read().
     let offset = offset_us(
         &date
-            .call_method0("utcoffset")
+            .call_method0(intern!(py, "utcoffset"))
             .map_err(crate::error_context::external)?,
     )?;
     let (mut nanos, unit) =
-        crate::civil::text_coordinates(values, f).map_err(crate::error_context::value_error)?;
+        crate::civil::text_coordinates(values, f).map_err(crate::error_context::overflow)?;
     let zone = if let Some(offset) = offset {
         nanos -= i128::from(offset) * 1000;
-        Zone::Object(crate::parser::zones::object(py, region)?.clone().unbind())
+        Zone::Object(
+            crate::parser::zones::object(py, region, region_visible)?
+                .clone()
+                .unbind(),
+        )
     } else {
         Zone::Naive
     };
@@ -195,7 +230,6 @@ pub(crate) struct Options<'a, 'py> {
     pub ignoretz: bool,
     pub isoformat: bool,
     pub strict: bool,
-    pub iso_only: bool,
     pub cfg: Option<&'a Bound<'py, PyAny>>,
     pub input_unit: Unit,
 }
@@ -204,9 +238,7 @@ pub(crate) struct Options<'a, 'py> {
 #[inline]
 pub(crate) fn read(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Parsed> {
     if let Ok(text) = value.cast::<PyString>() {
-        return if opts.iso_only {
-            read_text::<Iso<Nano<Strict>>>(text, opts)
-        } else if opts.strict {
+        return if opts.strict {
             read_text::<Nano<Strict>>(text, opts)
         } else {
             read_text::<Nano<Lenient>>(text, opts)
@@ -227,7 +259,7 @@ fn read_text<P: Policy>(input: &Bound<'_, PyString>, opts: &Options<'_, '_>) -> 
             yearfirst: opts.yearfirst,
             dayfirst: opts.dayfirst,
             ignoretz: opts.ignoretz,
-            isoformat: P::ISO_ONLY || opts.isoformat,
+            isoformat: opts.isoformat,
             cfg: opts.cfg,
         },
     )?;
@@ -266,7 +298,7 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
                 && let Some(tz) = value.cast::<PyDateTime>()?.get_tzinfo()
                 && let Some(offset) = offset_us(
                     &value
-                        .call_method0("utcoffset")
+                        .call_method0(intern!(value.py(), "utcoffset"))
                         .map_err(crate::error_context::external)?,
                 )?
             {
@@ -298,14 +330,14 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
                     && ffi::PyDateTime_DATE_GET_TZINFO(ptr) != ffi::Py_None()
                     && let Some(offset) = offset_us(
                         &value
-                            .call_method0("utcoffset")
+                            .call_method0(intern!(value.py(), "utcoffset"))
                             .map_err(crate::error_context::external)?,
                     )?
                 {
                     ns -= i128::from(offset) * 1000;
                     zone = Zone::Object(
                         value
-                            .getattr("tzinfo")
+                            .getattr(intern!(value.py(), "tzinfo"))
                             .map_err(crate::error_context::external)?
                             .unbind(),
                     );
@@ -322,46 +354,37 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
             });
         }
     }
-    if value.is_instance_of::<PyInt>() {
-        // A proved Python int cannot be a NumPy bool. Reject its only boolean
-        // subtype directly instead of repeating the general numeric dispatch.
-        // SAFETY: value is a live owned reference while the GIL is held.
-        if unsafe { ffi::PyBool_Check(value.as_ptr()) != 0 } {
-            return Err(crate::error_context::type_error(
-                "boolean values are not date or epoch inputs",
-            ));
+    if !crate::parser::objects::builtin_number(value) {
+        if let Some(result) = read_numpy(value)? {
+            return Ok(result);
         }
-        let n = value.extract::<i128>()?;
-        let ns = n
-            .checked_mul(opts.input_unit.nanos())
-            .ok_or_else(|| crate::error_context::overflow("numeric epoch is too large"))?;
-        return Ok(Parsed {
-            nanos: ns,
-            unit: opts.input_unit,
-            zone: Zone::Naive,
-        });
+        if is_polars_series(value) {
+            return read_polars(value, opts.ignoretz);
+        }
     }
-    if value.is_instance_of::<PyFloat>() {
-        let number = value.extract::<f64>()?;
-        return Ok(Parsed {
-            nanos: float_nanos(number, opts.input_unit)?,
-            unit: if number.fract() == 0.0 {
-                opts.input_unit
-            } else {
-                Unit::Nanosecond
-            },
-            zone: Zone::Naive,
-        });
-    }
-    if let Some(result) = read_numpy(value)? {
-        return Ok(result);
-    }
-    if is_polars_series(value) {
-        return read_polars(value, opts.ignoretz);
-    }
-    Err(crate::error_context::type_error(
-        "expected date/time text, datetime, date, numeric seconds, numpy.datetime64 or a one-element Polars Datetime Series",
-    ))
+    use crate::numeric::MixedNumber;
+    let (nanos, unit) =
+        match crate::numeric::scalar_number(value).map_err(crate::error_context::param_error)? {
+            MixedNumber::Int(number) => (
+                number
+                    .checked_mul(opts.input_unit.nanos())
+                    .ok_or_else(|| crate::error_context::overflow("numeric epoch is too large"))?,
+                opts.input_unit,
+            ),
+            MixedNumber::Float(number) => (
+                float_nanos(number, opts.input_unit)?,
+                if number.fract() == 0.0 {
+                    opts.input_unit
+                } else {
+                    Unit::Nanosecond
+                },
+            ),
+        };
+    Ok(Parsed {
+        nanos,
+        unit,
+        zone: Zone::Naive,
+    })
 }
 
 /// Read native column storage with independent validity, never a NumPy sentinel.
@@ -369,11 +392,27 @@ fn read_nontext(value: &Bound<'_, PyAny>, opts: &Options<'_, '_>) -> PyResult<Pa
 /// aware ticks already denote UTC. Discarding the source timezone adds its
 /// offset in the wide core before projecting to the requested output unit.
 fn read_polars(value: &Bound<'_, PyAny>, ignoretz: bool) -> PyResult<Parsed> {
-    let source = value
-        .extract::<PySeries>()
-        .map_err(crate::error_context::external)?;
-    // The SDK's checked datetime view supplies the dtype proof and its
-    // metadata together, without checking the same Series dtype twice.
+    let py = value.py();
+    let base = crate::interop::polars_series(py)
+        .ok_or_else(|| crate::error_context::runtime("native Series type is unavailable"))?;
+    // Capture the native owner once. Only its private clone may be renamed,
+    // and neither an overridden exporter nor a nested dtype reaches the SDK.
+    let handle = value.getattr("_s").map_err(external)?;
+    let native = py.import("polars._plr")?.getattr("PySeries")?;
+    if !handle.get_type().is(&native) {
+        return Err(type_error("expected native Polars Series storage"));
+    }
+    let snapshot = handle.call_method0("clone").map_err(external)?;
+    let dtype = snapshot.call_method0("dtype").map_err(external)?;
+    let datetime = py.import("polars.datatypes.classes")?.getattr("Datetime")?;
+    if !dtype.get_type().is(&datetime) {
+        return Err(type_error("must be a Polars Datetime Series"));
+    }
+    snapshot.call_method1("rename", ("",)).map_err(external)?;
+    let host = base
+        .call_method1("_from_pyseries", (snapshot,))
+        .map_err(external)?;
+    let source = host.extract::<PySeries>().map_err(external)?;
     let dates = source
         .0
         .datetime()
@@ -423,20 +462,15 @@ fn read_polars(value: &Bound<'_, PyAny>, ignoretz: bool) -> PyResult<Parsed> {
             // a plain shell over this same captured native owner instead.
             // This neither calls a source subclass exporter nor fits the
             // shifted date into a narrow intermediate date column.
-            let py = value.py();
-            let Some(series_type) = crate::interop::polars_series(py) else {
-                return Err(crate::error_context::runtime(
-                    "native Series type is unavailable",
-                ));
-            };
-            let host = crate::pldt::export(py, &source.0, series_type.as_any())?;
-            let clock = host.getattr("dt").map_err(crate::error_context::external)?;
+            let clock = host
+                .getattr(intern!(py, "dt"))
+                .map_err(crate::error_context::external)?;
             let base = clock
-                .call_method0("base_utc_offset")
+                .call_method0(intern!(py, "base_utc_offset"))
                 .map_err(crate::error_context::external)?
                 .extract::<PySeries>()?;
             let dst = clock
-                .call_method0("dst_offset")
+                .call_method0(intern!(py, "dst_offset"))
                 .map_err(crate::error_context::external)?
                 .extract::<PySeries>()?;
             let base = base
@@ -579,132 +613,57 @@ impl<'py> IntoPyObject<'py> for EpochInteger {
 }
 
 /// Convert a scalar date/time value directly to integer ticks since 1970-01-01.
-///
-/// Returns a Python int directly without constructing a datetime, so results
-/// are not limited to years 1..9999 or 64-bit integer storage. Sub-unit
-/// remainders are floored toward negative infinity.
-///
-/// Parameters
-/// ----------
-/// dtobj : str | datetime | date | int | float | numpy.datetime64 | polars.Series
-///     Date/time text, Python date or datetime, numeric epoch ticks
-///     (integers or floats; bool rejected), NumPy datetime64 scalar, or a
-///     one-element Polars Datetime Series (when Polars is installed). NaN,
-///     NaT, null values, and multi-element Series are rejected.
-/// unit : str, default 'us'
-///     Output tick resolution: 's', 'ms', 'us', or 'ns'. Finer remainders
-///     are floored, including for dates before 1970.
-/// default : date-like | None, default None
-///     Complete fallback date used when dtobj is text missing year, month, or
-///     day. Read and validated on text inputs (even when the text already has
-///     a full date) and ignored on non-text inputs. A datetime default also
-///     supplies fold; otherwise fold=0.
-/// yearfirst : bool | None, default None
-///     Prefer a leading year in ambiguous numeric date text. None uses cfg
-///     (or True when cfg is None). Validated on both text and non-text inputs.
-/// dayfirst : bool | None, default None
-///     Prefer day before month in ambiguous numeric date text. None uses cfg
-///     (or False when cfg is None). Validated on both text and non-text
-///     inputs.
-/// ignoretz : bool, default False
-///     False applies timezone offsets to compute UTC epoch ticks. True reads
-///     local clock fields without subtracting the timezone offset (applies
-///     to text, aware datetime, pandas Timestamp, and Polars Datetime).
-///     Validated on both text and non-text inputs.
-/// isoformat : bool, default True
-///     For text, try ISO 8601 forms before the general grammar. Validated on
-///     both text and non-text inputs.
-/// strict : bool, default False
-///     For text, True rejects invalid or conflicting fields, inconsistent
-///     weekdays, and hours outside 1..12 with AM/PM; False clamps invalid
-///     fields without carrying. Validated on both text and non-text inputs.
-/// cfg : Configs | None, default None
-///     Optional vocabulary, timezone-name, and date-order rules for text.
-///     Validated on text inputs and ignored on non-text inputs.
-/// input_unit : str, default 's'
-///     Resolution of numeric dtobj inputs only: 's', 'ms', 'us', or 'ns'.
-///     Temporal objects (datetime, datetime64, Series) keep their own unit.
-///
-/// Returns
-/// -------
-/// int
-///     Integer ticks since 1970-01-01T00:00:00 in the requested unit. Naive
-///     inputs use the same epoch without host-local timezone conversion.
-///
-/// Raises
-/// ------
-/// TypeError
-///     dtobj or a validated option has an unsupported type (including bool for
-///     dtobj).
-/// ParseError
-///     Text cannot be interpreted, a required date part is missing, or a
-///     strict rule fails.
-/// ValueError
-///     unit or input_unit is invalid, dtobj (or default on text inputs) is
-///     NaN/NaT/null, or a Polars Series does not have length 1.
-/// OverflowError
-///     An intermediate calculation or numeric epoch exceeds the supported
-///     range.
-///
-/// Notes
-/// -----
-/// Native NumPy, pandas, and Polars inputs keep their fine precision
-/// (including valid i64::MIN ticks on Polars Series); Python datetime keeps
-/// microsecond precision; numeric inputs are converted at nanosecond
-/// precision before flooring to unit. Numeric defaults keep microsecond date
-/// conversion.
-///
-/// Boolean options accept only bool values; other values raise TypeError.
-/// yearfirst and dayfirst also accept None to inherit the Configs or library
-/// default.
-///
-/// Examples
-/// --------
-/// >>> from datetime import datetime, timedelta, timezone
-/// >>> from rstimes import parse_to_epoch
-/// >>> parse_to_epoch(1, unit="ms")
-/// 1000
-/// >>> value = datetime(1970, 1, 1, 8, tzinfo=timezone(timedelta(hours=8)))
-/// >>> parse_to_epoch(value)
-/// 0
-/// >>> parse_to_epoch(value, ignoretz=True)
-/// 28800000000
-/// >>> parse_to_epoch(1, "ms", input_unit="ms")
-/// 1
-/// >>> parse_to_epoch(1e-9, unit="ns")
-/// 1
-/// >>> parse_to_epoch("10000-01-02", "ns") > 2**63
-/// True
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
     reason = "PyO3 binds each public parse_to_epoch option to a separate argument"
 )]
-#[pyo3(signature=(dtobj,unit=EpochUnit::Known(Unit::Microsecond),default=None,yearfirst=None,dayfirst=None,ignoretz=Truth(false),isoformat=Truth(true),strict=Truth(false),cfg=None,*,input_unit=EpochUnit::Known(Unit::Second)), text_signature="(dtobj, unit='us', default=None, yearfirst=None, dayfirst=None, ignoretz=False, isoformat=True, strict=False, cfg=None, *, input_unit='s')")]
+#[pyo3(signature=(dtobj,unit=EpochUnit::Known(Unit::Microsecond),default=None,yearfirst=None,dayfirst=None,ignoretz=Flag::Default(false),isoformat=Flag::Default(true),strict=Flag::Default(false),cfg=None,*,input_unit=EpochUnit::Known(Unit::Second)), text_signature="(dtobj, unit='us', default=None, yearfirst=None, dayfirst=None, ignoretz=False, isoformat=True, strict=False, cfg=None, *, input_unit='s')")]
 fn parse_to_epoch(
     dtobj: &Bound<'_, PyAny>,
     unit: EpochUnit<'_, '_>,
     default: Option<&Bound<'_, PyAny>>,
-    yearfirst: Option<Truth>,
-    dayfirst: Option<Truth>,
-    ignoretz: Truth,
-    isoformat: Truth,
-    strict: Truth,
+    yearfirst: Option<Flag<'_, '_>>,
+    dayfirst: Option<Flag<'_, '_>>,
+    ignoretz: Flag<'_, '_>,
+    isoformat: Flag<'_, '_>,
+    strict: Flag<'_, '_>,
     cfg: Option<&Bound<'_, PyAny>>,
     input_unit: EpochUnit<'_, '_>,
 ) -> PyResult<EpochInteger> {
-    let unit = unit.resolve(dtobj.py(), "unit")?;
+    let unit = unit.checked("unit")?;
+    let yearfirst = yearfirst
+        .map(|flag| flag.resolve("parse_to_epoch", "yearfirst"))
+        .transpose()?;
+    let dayfirst = dayfirst
+        .map(|flag| flag.resolve("parse_to_epoch", "dayfirst"))
+        .transpose()?;
+    let ignoretz = ignoretz.resolve("parse_to_epoch", "ignoretz")?;
+    let isoformat = isoformat.resolve("parse_to_epoch", "isoformat")?;
+    let strict = strict.resolve("parse_to_epoch", "strict")?;
+    let input_unit = input_unit.checked("input_unit")?;
+    crate::parser::ConfigArg::Pending(cfg).resolve("parse_to_epoch")?;
+    let unit = unit.resolve("unit")?;
     let opts = Options {
         default,
-        yearfirst: yearfirst.map(|flag| flag.0),
-        dayfirst: dayfirst.map(|flag| flag.0),
-        ignoretz: ignoretz.0,
-        isoformat: isoformat.0,
-        strict: strict.0,
-        iso_only: false,
+        yearfirst,
+        dayfirst,
+        ignoretz,
+        isoformat,
+        strict,
         cfg,
-        input_unit: input_unit.resolve(dtobj.py(), "input_unit")?,
+        input_unit: input_unit.resolve("input_unit")?,
     };
+    // Ignoring UTC leaves the same wall coordinate. All other zones and
+    // subclasses retain read()'s full callback and zone-identity contract.
+    // SAFETY: dtobj owns a live reference throughout the attached type check.
+    if unsafe { ffi::Py_TYPE(dtobj.as_ptr()) } == crate::interop::datetime_type_ptr(dtobj.py())?
+        && let Ok(date) = dtobj.cast_exact::<PyDateTime>()
+        && let Some(zone) = date.get_tzinfo()
+        && zone.as_ptr() == PyTzInfo::utc(dtobj.py())?.as_ptr()
+    {
+        return Ok(EpochInteger(unit.ticks(i128::from(wall_us(date)) * 1000)));
+    }
     let value = read(dtobj, &opts)
         .map(|result| unit.ticks(result.nanos))
         .map_err(|error| {
@@ -713,8 +672,127 @@ fn parse_to_epoch(
     Ok(EpochInteger(value))
 }
 
+fn wall_us(date: &Bound<'_, PyDateTime>) -> i64 {
+    crate::host_zone::wall_us(crate::interop::datetime_parts(date))
+}
+
+const MIN_MS: i64 = -62_135_596_800_000;
+const MAX_MS: i64 = 253_402_300_799_999;
+
+fn date_range_error() -> PyErr {
+    crate::error_context::overflow("date value out of range")
+}
+
+/// Convert integer Unix milliseconds to a UTC-aware datetime.
+#[pyfunction(text_signature = "(value)")]
+fn from_unix_ms<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    let ms = crate::numeric::scalar_int_i64(value).map_err(|reject| {
+        crate::error_context::from_param_reject(py, reject, "from_unix_ms", "value", value, None)
+    })?;
+    let convert = || {
+        if !(MIN_MS..=MAX_MS).contains(&ms) {
+            return Err(date_range_error());
+        }
+        let fields = crate::civil::microsecond_fields(
+            ms.div_euclid(86_400_000) + 719_163,
+            ms.rem_euclid(86_400_000) * 1000,
+        )
+        .map_err(|_| date_range_error())?;
+        crate::interop::new_datetime_with_fold(
+            py,
+            fields.map(|n| n as i32),
+            Some(PyTzInfo::utc(py)?.as_any()),
+            0,
+        )
+    };
+    convert().map_err(|error| argument(py, error, "from_unix_ms", "value", value))
+}
+
+/// Convert an aware datetime to integer Unix milliseconds, rounding down.
+#[pyfunction(text_signature = "(value)")]
+fn to_unix_ms<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    unix_milliseconds(value)
+        .map_err(|error| argument(value.py(), error, "to_unix_ms", "value", value))
+}
+
+fn unix_milliseconds<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    let date = value
+        .cast::<PyDateTime>()
+        .map_err(|_| type_error("value must be a datetime"))?;
+    let utc = PyTzInfo::utc(py)?;
+    let exact = value.is_exact_instance_of::<PyDateTime>();
+    let zone = exact.then(|| date.get_tzinfo()).flatten();
+    if zone
+        .as_ref()
+        .is_some_and(|zone| zone.as_ptr() == utc.as_ptr())
+    {
+        return Ok(PyInt::new(py, wall_us(date).div_euclid(1000)).into_any());
+    }
+    let offset = value
+        .call_method0(intern!(py, "utcoffset"))
+        .map_err(external)?;
+    if offset.is_none() {
+        return Err(value_error("value must be timezone-aware"));
+    }
+    if let Some(zone) = zone
+        && (crate::date_input::standard_fixed(&zone) || crate::host_zone::is_exact_zoneinfo(&zone))
+        && let Ok(delta) = offset.cast_exact::<PyDelta>()
+        && let Some(us) = native_offset_us(delta)?
+    {
+        let instant = wall_us(date) - us;
+        if !(MIN_MS * 1000..(MAX_MS + 1) * 1000).contains(&instant) {
+            return Err(date_range_error());
+        }
+        return Ok(PyInt::new(py, instant.div_euclid(1000)).into_any());
+    }
+    // Keep Python's evaluation order, including overloaded arithmetic on
+    // attributes of a custom subtraction result. Mark every callback failure
+    // before the outer argument context sees it.
+    let callbacks = || {
+        let converted = value.call_method1(intern!(py, "astimezone"), (utc,))?;
+        // PyO3 restricts this extension to its initializing interpreter.
+        // Only the builtin UTC epoch can be published, never a callback result.
+        static EPOCH: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+        let epoch = crate::python_cache::get_or_prepare(&EPOCH, py, || {
+            crate::interop::new_datetime_with_fold(
+                py,
+                [1970, 1, 1, 0, 0, 0, 0],
+                Some(utc.as_any()),
+                0,
+            )
+            .map(Bound::unbind)
+        })?;
+        let delta = converted.sub(epoch.bind(py))?;
+        if delta.is_exact_instance_of::<PyDelta>() {
+            let duration = delta.cast_exact::<PyDelta>()?;
+            let seconds =
+                i64::from(duration.get_days()) * 86_400 + i64::from(duration.get_seconds());
+            let millis = seconds * 1000 + i64::from(duration.get_microseconds() / 1000);
+            return Ok(PyInt::new(py, millis).into_any());
+        }
+        let days = delta.getattr(intern!(py, "days"))?.mul(86_400)?;
+        let seconds = days.add(delta.getattr(intern!(py, "seconds"))?)?;
+        let millis = seconds.mul(1000)?;
+        millis.add(
+            delta
+                .getattr(intern!(py, "microseconds"))?
+                .floor_div(1000)?,
+        )
+    };
+    callbacks().map_err(external)
+}
+
 /// Register the scalar epoch API beside the existing datetime parser APIs.
 pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    for function in [
+        wrap_pyfunction!(from_unix_ms, module)?,
+        wrap_pyfunction!(to_unix_ms, module)?,
+    ] {
+        function.setattr("__module__", "rstimes")?;
+        module.add_function(function)?;
+    }
     module.add_function(wrap_pyfunction!(parse_to_epoch, module)?)?;
     module
         .getattr("parse_to_epoch")

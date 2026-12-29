@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
 
 def test_short_day_shifts_match_the_standard_calendar_at_month_and_year_edges():
     for year in (1, 1900, 2000, 2024, 9999):
@@ -35,7 +37,7 @@ def test_strptime_retains_standard_acceptance_and_error_reason(text, fmt):
     try:
         expected = datetime.strptime(text, fmt)
     except ValueError as error:
-        with pytest.raises(ValueError) as actual:
+        with pytest.raises(OverflowError if text == "0000-01-01" else ValueError) as actual:
             Pydt.strptime(text, fmt)
         # Calendar validation is owned by our native kernel. CPython3.14
         # changed its wording; retain the approved reason and public context.
@@ -68,25 +70,27 @@ def test_calendar_dictionaries_keep_standard_dst_and_utc_rules():
 
 
 def test_explicit_timezone_factories_keep_gap_repair_and_microsecond_flooring():
- zone=ZoneInfo('America/New_York')
- value=np.datetime64('2024-03-10T02:30:00.123456789','ns')
- with pytest.raises(ValueError,match='exist'): Pydt.fromdatetime64(value,tz=zone)
- seconds=(datetime(2024,3,10,2,30,0,123456)-datetime(1970,1,1)).total_seconds()
- with pytest.raises(ValueError,match='exist'): Pydt.fromseconds(seconds,tz=zone)
- # Precision flooring is retained on an existing wall time.
- assert Pydt.fromdatetime64(np.datetime64('2024-03-10T03:30:00.123456789','ns'),tz=zone).microsecond==123456
+    zone = ZoneInfo("America/New_York")
+    value = np.datetime64("2024-03-10T02:30:00.123456789", "ns")
+    with pytest.raises(ValueError, match="exist"):
+        Pydt.fromdatetime64(value, tz=zone)
+    seconds = (datetime(2024, 3, 10, 2, 30, 0, 123456) - datetime(1970, 1, 1)).total_seconds()
+    with pytest.raises(ValueError, match="exist"):
+        Pydt.fromseconds(seconds, tz=zone)
+    existing = np.datetime64("2024-03-10T03:30:00.123456789", "ns")
+    assert Pydt.fromdatetime64(existing, tz=zone).microsecond == 123456
 
 
 def test_repr_observes_a_timezone_side_effect_before_reading_the_class_name():
-    original = Pydt.__name__
+    class Child(Pydt):
+        pass
+
     class Zone(tzinfo):
         def __repr__(self):
-            Pydt.__name__ = 'RenamedPydt'
-            return 'Zone()'
-    try:
-        assert repr(Pydt(2024, 5, 7, tzinfo=Zone())) == 'RenamedPydt(2024, 5, 7, 0, 0, 0, tzinfo=Zone())'
-    finally:
-        Pydt.__name__ = original
+            Child.__name__ = "RenamedPydt"
+            return "Zone()"
+
+    assert repr(Child(2024, 5, 7, tzinfo=Zone())) == "RenamedPydt(2024, 5, 7, 0, 0, 0, tzinfo=Zone())"
 
 
 def test_copy_state_remains_independent_for_slots_and_dictionary_metadata():
@@ -104,9 +108,8 @@ def test_repr_preserves_a_string_subclass_used_for_the_class_name():
     class Name(str):
         def __str__(self): return 'StrName'
         def __format__(self, spec): return 'FormatName'
-    original = Pydt.__name__
-    try:
-        Pydt.__name__ = Name('RealName')
-        assert repr(Pydt(2024, 5, 7)) == 'FormatName(2024, 5, 7, 0, 0, 0)'
-    finally:
-        Pydt.__name__ = original
+    class Child(Pydt):
+        pass
+
+    Child.__name__ = Name("RealName")
+    assert repr(Child(2024, 5, 7)) == "FormatName(2024, 5, 7, 0, 0, 0)"

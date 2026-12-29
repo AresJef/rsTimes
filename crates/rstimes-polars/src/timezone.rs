@@ -87,7 +87,7 @@ fn meta<Z: Rules, P>(
     let key = match options.operation {
         Operation::Localize => {
             if source_zone.is_some() && options.target.is_some() {
-                return Err(ZoneError::Type(
+                return Err(ZoneError::Value(
                     "source already has a timezone; use tz_convert to preserve its instants",
                 ));
             }
@@ -95,7 +95,7 @@ fn meta<Z: Rules, P>(
         }
         Operation::Convert => {
             if source_zone.is_none() {
-                return Err(ZoneError::Type(
+                return Err(ZoneError::Value(
                     "source is naive; attach its timezone using tz_localize first",
                 ));
             }
@@ -127,9 +127,19 @@ fn meta<Z: Rules, P>(
 
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
-    let source = fields.first().ok_or_else(
-        || polars_err!(InvalidOperation:"Pldt timezone operation requires one source"),
-    )?;
+    crate::wire::plan_ensure!(
+        options.operation.entry(),
+        (1..=2).contains(&fields.len()),
+        "timezone operation requires a source and at most one mask"
+    );
+    if let Some(mask) = fields.get(1) {
+        crate::wire::plan_ensure!(
+            options.operation.entry(),
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr requires Boolean"
+        );
+    }
+    let source = &fields[0];
     let (unit, zone) = meta(source.dtype(), &options)
         .map_err(|error| Failure::from(error).polars(options.operation.entry()))?;
     Ok(Field::new(
@@ -140,6 +150,9 @@ pub fn output_field(fields: &[Field], options: Options) -> PolarsResult<Field> {
 
 /// Run the prepared operation on native Series without Python objects.
 pub fn execute(inputs: &[Series], mut options: Options) -> Result<Series, Failure> {
+    if inputs.len() > 2 {
+        return Err(ZoneError::Value("timezone operation accepts at most one mask").into());
+    }
     let source = inputs
         .first()
         .ok_or(ZoneError::Value("timezone operation requires one source"))?;
@@ -190,6 +203,16 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
             && options.target.is_some()
             && source_key.is_some()
             && !options.naive;
+    let target = options
+        .target
+        .map(Rules::resolve)
+        .transpose()
+        .map_err(|_| ZoneError::Value("target timezone data is invalid or unavailable"))?;
+    let base = options
+        .base
+        .map(Rules::resolve)
+        .transpose()
+        .map_err(|_| ZoneError::Value("base timezone data is invalid or unavailable"))?;
     if convert_only {
         return Ok(values
             .physical()
@@ -197,7 +220,7 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
             .into_datetime(time_unit, output_zone)
             .into_series());
     }
-    let strip = options.target.is_none();
+    let strip = target.is_none();
     let source_zone = if strip {
         source_key.map(Zone::named).transpose().map_err(|_| {
             ZoneError::Value("source timezone is unavailable in the native database")
@@ -205,18 +228,9 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
     } else {
         None
     };
-    let target = options
-        .target
-        .map(Rules::resolve)
-        .transpose()
-        .map_err(|_| ZoneError::Value("target timezone data is invalid or unavailable"))?;
     let interpretation = match options.operation {
         Operation::Localize => target.clone(),
-        Operation::Astimezone | Operation::Switch if source_key.is_none() && !strip => options
-            .base
-            .map(Rules::resolve)
-            .transpose()
-            .map_err(|_| ZoneError::Value("base timezone data is invalid or unavailable"))?,
+        Operation::Astimezone | Operation::Switch if source_key.is_none() && !strip => base,
         _ => None,
     };
     // Simple zones are just one checked integer shift. A zero shift only
@@ -251,8 +265,11 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
                 .into_datetime(time_unit, output_zone)
                 .into_series());
         }
-        let mut output =
-            PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+        let mut output = super::finish::NumericOutput::<Int64Type>::new(
+            source.name().clone(),
+            source.len(),
+            source.null_count() == 0,
+        );
         for (row, value) in values.physical().iter().enumerate() {
             output.append_option(
                 value
@@ -272,16 +289,46 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
             .into_datetime(time_unit, output_zone)
             .into_series());
     }
-    let mut result = Vec::with_capacity(source.len());
-    let mut pending = if policy.infer()
+    let infer = policy.infer()
         && interpretation
             .as_ref()
-            .is_some_and(|zone| zone.fixed_seconds().is_none())
-    {
-        vec![None; source.len()]
-    } else {
-        Vec::new()
+            .is_some_and(|zone| zone.fixed_seconds().is_none());
+    use rstimes_core::zone::policies::{Ambiguous, Nonexistent};
+    let len = if infer { source.len() } else { 0 };
+    let mut pending = super::finish::pending_rows(len)?;
+    let mut result = super::finish::reserved(len)?;
+    let make_output = || {
+        super::finish::NumericOutput::<Int64Type>::new(
+            source.name().clone(),
+            source.len(),
+            source.null_count() == 0
+                && !matches!(policy.ambiguous, Ambiguous::Missing)
+                && !matches!(policy.nonexistent, Nonexistent::Missing),
+        )
     };
+    let mut direct = (!infer).then(make_output);
+    let project = |value: Option<i128>| {
+        let Some(mut instant) = value else {
+            return Ok(None);
+        };
+        if matches!(options.operation, Operation::Switch) && options.naive && !strip {
+            instant = target
+                .as_ref()
+                .ok_or(ZoneError::Value("target timezone is missing"))?
+                .wall(instant)?;
+        }
+        crate::precision::unit_tick(instant, unit, false)
+            .map(Some)
+            .map_err(|error| match error {
+                crate::precision::TickError::Precision => ZoneError::Value(
+                    "timezone result cannot preserve precision at the current unit; use as_unit explicitly",
+                ),
+                crate::precision::TickError::Capacity => ZoneError::Capacity(
+                    "timezone result exceeds the current unit; use as_unit explicitly",
+                ),
+            })
+    };
+    let mut first_output_error = None;
     for (row, value) in values.physical().iter().enumerate() {
         let converted = (|| -> Result<Option<i128>, ZoneError> {
             let Some(value) = value else {
@@ -299,20 +346,33 @@ fn calculate<Z: Rules, P: std::borrow::Borrow<Policies>>(
             }
         })()
         .map_err(|kind| Failure::from(kind).at(row))?;
-        result.push(converted);
+        if let Some(output) = &mut direct {
+            if first_output_error.is_some() {
+                continue;
+            }
+            // Localization of every row takes precedence over target projection.
+            match project(converted) {
+                Ok(tick) => output.append_option(tick),
+                Err(error) => first_output_error = Some((row, error)),
+            }
+        } else {
+            result.push(converted);
+        }
     }
-    policy.complete(&mut result, &pending)?;
-    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
-    for (row, value) in result.into_iter().enumerate() {
-        let value=value.map(|value|{
-            let value=if matches!(options.operation,Operation::Switch) && options.naive && !strip {target.as_ref().ok_or(ZoneError::Value("target timezone is missing"))?.wall(value)?}else{value};
-            crate::precision::unit_tick(value, unit, false).map_err(|error|match error {
-                crate::precision::TickError::Precision=>ZoneError::Value("timezone result cannot preserve precision at the current unit; use as_unit explicitly"),
-                crate::precision::TickError::Capacity=>ZoneError::Capacity("timezone result exceeds the current unit; use as_unit explicitly"),
-            })
-        }).transpose().map_err(|kind| Failure::from(kind).at(row))?;
-        output.append_option(value);
+    if let Some((row, error)) = first_output_error {
+        return Err(Failure::from(error).at(row));
     }
+    let output = if let Some(output) = direct {
+        output
+    } else {
+        policy.complete(&mut result, &pending)?;
+        drop(pending);
+        let mut output = make_output();
+        for (row, value) in result.into_iter().enumerate() {
+            output.append_option(project(value).map_err(|error| Failure::from(error).at(row))?);
+        }
+        output
+    };
     Ok(output
         .finish()
         .into_datetime(time_unit, output_zone)

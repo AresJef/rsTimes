@@ -5,7 +5,10 @@ import pickle
 import polars as pl
 import pytest
 from rstimes import Configs, Pddt, Pldt, Pydt, _native
-from rstimes.errors import ConfigError
+from rstimes.errors import ConfigError, ParseError
+
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 FMT = "%d %B %Y"
 
@@ -218,7 +221,7 @@ def test_formatted_multichunk_first_bad_row_preserves_bounded_control_preview():
     query = frame.lazy().select(expr)
     assert query.collect_schema()["text"] == pl.Datetime("ns", "UTC")
     for error_type, execute in (
-        (ValueError, lambda: Pldt.strptime(source, fmt, unit="ns")),
+        (ParseError, lambda: Pldt.strptime(source, fmt, unit="ns")),
         (pl.exceptions.ComputeError, lambda: frame.select(expr)),
         (pl.exceptions.ComputeError, query.collect),
         (pl.exceptions.ComputeError, lambda: query.collect(engine="streaming")),
@@ -226,8 +229,189 @@ def test_formatted_multichunk_first_bad_row_preserves_bounded_control_preview():
         with pytest.raises(error_type) as caught:
             execute()
         message = str(caught.value)
-        assert "row 2" in message
-        assert r'input "2024\0AAAA' in message
+        assert type(caught.value) is error_type
+        prefix = 'Pldt.strptime(): dtstr[2]=' if error_type is ParseError else 'Expr.pldt.strptime: batch item 2 (input '
+        assert prefix + r'"2024\0AAAA' in message
+        assert "row 2" not in message
         assert f"(length {len(first)})" in message
         assert "\x00" not in message and "2024-02-30" not in message
     assert frame["text"].to_list() == ["1970-01-01", None, first, "2024-02-30"]
+
+
+@pytest.mark.parametrize("length", [256, 257])
+@pytest.mark.parametrize("directive", ["%Y", "%c"])
+def test_format_cache_admission_counts_native_code_points(length, directive):
+    from rstimes._core import formatting
+
+    class Label(str):
+        def __len__(self):
+            raise AssertionError("use the stored code points")
+
+        def __hash__(self):
+            raise AssertionError("cache only exact strings")
+
+    prefix = "🌐" * (length - len(directive))
+    fmt = Label(prefix + directive)
+    first = formatting.prepare_format(fmt)
+    before = [cache.cache_info() for cache in (formatting._compile, formatting._with_locale)]
+    second = formatting.prepare_format(fmt)
+    after = [cache.cache_info() for cache in (formatting._compile, formatting._with_locale)]
+    assert (first is second) == (length == 256)
+    assert after[0].hits - before[0].hits == int(length == 256)
+    assert after[1].hits - before[1].hits == int(length == 256 and directive == "%c")
+    if length > 256:
+        assert before == after
+    if directive == "%Y":
+        assert Pydt.strptime(prefix + "2024", fmt) == datetime(2024, 1, 1)
+
+
+def test_invalid_long_option_does_not_copy_stored_unicode():
+    from rstimes_test_support.subproc import run_isolated_python
+
+    run_isolated_python("-c", """
+import tracemalloc
+from rstimes import parse_to_epoch
+
+class Unit(str):
+    def __str__(self):
+        raise AssertionError("avoid displaying user text")
+    __repr__ = __str__
+
+value = Unit("x" * 4_000_000)
+parse_to_epoch(0, unit="us")
+tracemalloc.start()
+try:
+    parse_to_epoch(0, unit=value)
+except ValueError as error:
+    assert type(error) is ValueError and "length 4000000" in str(error)
+    assert len(str(error)) < 400
+else:
+    raise AssertionError("accepted invalid unit")
+assert tracemalloc.get_traced_memory()[1] < 1_000_000
+""", check=True)
+
+
+def test_long_zone_and_config_errors_preserve_bounded_escaped_previews():
+    from rstimes import parse_str
+
+    region = "Asia/" + "a" * 500_000
+    with pytest.raises(ParseError) as unknown:
+        parse_str("2024-01-01 " + region, ignoretz=False)
+    assert "length 500005" in str(unknown.value) and len(str(unknown.value)) < 500
+    for prefix in ("a", "a\ud800"):
+        key = prefix + "a" * 500_000 + " b"
+        with pytest.raises(ConfigError) as invalid:
+            Configs().add_month(key, 3)
+        message = str(invalid.value)
+        assert f"length {len(key)}" in message and len(message) < 500
+        if "\ud800" in prefix:
+            assert r"\ud800" in message
+
+
+def test_formatted_year_overflow_survives_column_transport():
+    values = ["2024-02-29", "999999999999999999-01-01"]
+    for source in (values, pl.Series(values)):
+        with pytest.raises(OverflowError, match=r"dtstr\[1\]"):
+            Pldt.strptime(source, "%Y-%m-%d")
+
+
+def _assert_bounded_errors(text, scalar, pandas, polars, expr, detail):
+    frame = pl.DataFrame({"event": [text]})
+    lazy = frame.lazy().select(expr)
+    assert lazy.collect_schema()["event"] == pl.Datetime("us")
+    for error_type, execute in (
+        (ParseError, scalar), (ParseError, pandas), (ParseError, polars),
+        (pl.exceptions.ComputeError, lambda: frame.select(expr)),
+        (pl.exceptions.ComputeError, lazy.collect),
+        (pl.exceptions.ComputeError, lambda: lazy.collect(engine="streaming")),
+    ):
+        with pytest.raises(error_type) as caught:
+            execute()
+        message = str(caught.value)
+        assert detail in message and f"... (length {len(text)})" in message
+        for hidden in ("SECRET", "Shanghai", "Paris", "\0"):
+            assert hidden not in message and hidden not in str(getattr(caught.value, "__notes__", []))
+        if "\0" in text:
+            assert r"\0" in message or r"\x00" in message
+        start = message.index("2024-02-29") - 1
+        assert message[start] in ("'", '"')
+        marker = f"... (length {len(text)})"
+        end = message.index(marker, start) + len(marker)
+        assert end - start <= 120
+
+
+@pytest.mark.parametrize("char, consumed", [
+    ("x", 0), ("x", 86), ("界", 86), ("😀", 86), ("\x01", 86), ("\0", 86), ("x", 90),
+])
+def test_unconverted_tail_uses_absolute_preview_position(char, consumed):
+    text = "2024-02-29" + char * max(86, consumed) + "SECRET"
+    fmt = "%Y-%m-%d" + char * consumed
+    tail = len(text) - 10 - consumed
+    _assert_bounded_errors(
+        text, lambda: Pydt.strptime(text, fmt), lambda: Pddt.strptime([text], fmt),
+        lambda: Pldt.strptime(pl.Series([text]), fmt),
+        pl.col("event").pldt.strptime(fmt, unit="us"), f"... (length {tail})",
+    )
+
+
+@pytest.mark.parametrize("first, key", [
+    (11, "Asia/" + "Z" * 80 + "SECRET"), (92, "Foo/SECRET"),
+    (96, "SECRET/Test"), (101, "SECRET/Test"), (100, "Asia/Shanghai Europe/Paris"),
+])
+def test_region_details_respect_absolute_preview_position(first, key):
+    cfg = Configs()
+    cfg.add_tzone("Asia/Shanghai")
+    cfg.add_tzone("Europe/Paris")
+    text = "2024-02-29" + " " * (first - 10) + key
+    detail = "conflicting time zones" if " " in key else f"... (length {len(key)})"
+    _assert_bounded_errors(
+        text, lambda: Pydt.parse(text, ignoretz=False, cfg=cfg, strict=True),
+        lambda: Pddt.parse([text], cfg=cfg, strict=True),
+        lambda: Pldt.parse(pl.Series([text]), cfg=cfg, strict=True),
+        pl.col("event").pldt.parse(unit="us", cfg=cfg, strict=True), detail,
+    )
+
+
+@pytest.mark.parametrize("start", [11, 85, 86, 90, 96, 101])
+@pytest.mark.parametrize("padding, delimiter", [(" ", " "), ("\u2003", " "), ("\u2003", "[")])
+def test_unavailable_zone_detail_stays_inside_original_preview(start, padding, delimiter):
+    from unittest.mock import patch
+    import zoneinfo
+    from rstimes import parse, parse_str, parse_to_epoch
+
+    key = "Area/ABCDEZ"
+    alternate = {86: "Area/ABCDEQ", 90: "Area/AFFFFQ"}.get(start, "Mock/FFFFFQ")
+    prefix = "2024-01-01".ljust(start - 1, padding) + delimiter
+    suffix = "]" if delimiter == "[" else ""
+    text = prefix + key + suffix
+    state = list(Configs().__reduce__()[2])
+    state[5] = {key, alternate}
+    cfg = Configs()
+    with patch.object(zoneinfo, "ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError):
+        with pytest.warns(RuntimeWarning, match="unavailable"):
+            cfg.__setstate__(tuple(state))
+
+    def failure(call, value):
+        with pytest.raises(ParseError) as caught:
+            call(value)
+        error = caught.value
+        return str(error), error.args, getattr(error, "__notes__", [])
+
+    for call in (
+        lambda value: parse_str(value, cfg=cfg, ignoretz=False),
+        lambda value: parse(value, cfg=cfg, ignoretz=False),
+        lambda value: Pydt.parse(value, cfg=cfg, ignoretz=False),
+        lambda value: parse_to_epoch(value, "ns", cfg=cfg),
+    ):
+        actual = failure(call, text)
+        message = actual[0]
+        assert "unavailable" in message and "restore" in message and "register" in message
+        if start + len(key) <= 96:
+            # The detail must identify the region even if it also appears in the preview.
+            assert key in message.rsplit(":", 1)[-1]
+        else:
+            other = prefix + alternate + suffix
+            assert len(text) == len(other) and text[:96] == other[:96]
+            assert actual == failure(call, other)
+            assert "Z" not in repr(actual) and "Q" not in repr(actual)
+            assert f"(length {len(text)})" in message

@@ -5,6 +5,9 @@ import numpy as np
 import polars as pl
 import pytest
 
+pytestmark = [pytest.mark.polars, pytest.mark.arrow]
+
+
 pd = pytest.importorskip("pandas")
 pa = pytest.importorskip("pyarrow", reason="real Arrow-backed pandas input requires optional PyArrow")
 

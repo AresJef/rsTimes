@@ -4,6 +4,9 @@ import pytest
 import pandas as pd
 from rstimes import Delta, parse_str
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('delta', [Delta(), Delta(days=1), Delta(hour=0)])
 @pytest.mark.parametrize('method', ['__add__', '__radd__', '__sub__', '__rsub__'])
 def test_nat_direct_arithmetic_is_explicitly_missing(delta, method):

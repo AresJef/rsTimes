@@ -70,9 +70,17 @@ fn meta(
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&!fields.is_empty()&&fields.len()<=2,InvalidOperation:"invalid named date preparation");
+    crate::wire::plan_ensure!(
+        kwargs.operation.entry(),
+        kwargs.version == crate::wire::VERSION && !fields.is_empty() && fields.len() <= 2,
+        "invalid named date preparation"
+    );
     if let Some(mask) = fields.get(1) {
-        polars_ensure!(mask.dtype()==&DataType::Boolean,InvalidOperation:"ambiguous Expr requires Boolean")
+        crate::wire::plan_ensure!(
+            kwargs.operation.entry(),
+            mask.dtype() == &DataType::Boolean,
+            "ambiguous Expr requires Boolean"
+        )
     }
     let requested =
         unit(kwargs.unit.as_deref()).map_err(|error| error.polars(kwargs.operation.entry()))?;
@@ -132,6 +140,7 @@ pub fn column(
         }
     };
     let mut rows = Rows::new(original);
+    rows.reserve(source.len())?;
     let mut push = |row, value: Option<i128>| -> Result<(), Failure> {
         if let Some(mut wall) = value {
             if let Some(zone) = &source_zone {
@@ -140,7 +149,7 @@ pub fn column(
                     .map_err(|error| Failure::from(error).at(row))?
             }
             if matches!(operation, Operation::Date) {
-                wall = wall.div_euclid(NS_DAY) * NS_DAY
+                wall = date_floor(wall).map_err(|error| error.at(row))?
             }
             rows.push(wall, 0, false, original);
         } else {
@@ -177,18 +186,22 @@ pub fn column(
 }
 /// Evaluate the dates expression on native Series.
 pub fn pldt_dates(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
-    polars_ensure!(kwargs.version==crate::wire::VERSION&&!inputs.is_empty()&&inputs.len()<=2,InvalidOperation:"invalid named date inputs");
+    crate::wire::plan_ensure!(
+        kwargs.operation.entry(),
+        kwargs.version == crate::wire::VERSION && !inputs.is_empty() && inputs.len() <= 2,
+        "invalid named date inputs"
+    );
     let entry = kwargs.operation.entry();
     let requested = unit(kwargs.unit.as_deref()).map_err(|error| error.polars(entry))?;
     let target = kwargs
         .target
         .map(Zone::from_data)
         .transpose()
-        .map_err(|message| polars_err!(ComputeError:"{}: {}",entry,message))?;
+        .map_err(|message| crate::wire::plan_error(entry, message))?;
     let policy = kwargs
         .policy
         .with_optional_expression_mask(inputs.get(1), kwargs.mask_scalar)
-        .map_err(|error| polars_err!(ComputeError:"{}: {}",entry,error))?;
+        .map_err(|error| crate::wire::plan_error(entry, error))?;
     column(
         &inputs[0],
         kwargs.operation,
@@ -197,4 +210,21 @@ pub fn pldt_dates(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
         &policy,
     )
     .map_err(|error| error.polars(entry))
+}
+
+fn date_floor(wall: i128) -> Result<i128, Failure> {
+    wall.div_euclid(NS_DAY)
+        .checked_mul(NS_DAY)
+        .ok_or_else(|| Failure::new(Kind::Capacity, "date floor exceeds native capacity"))
+}
+
+#[test]
+fn date_floor_reports_capacity_at_signed_minimum() {
+    assert!(matches!(
+        date_floor(i128::MIN),
+        Err(Failure {
+            kind: Kind::Capacity,
+            ..
+        })
+    ));
 }

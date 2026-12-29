@@ -18,6 +18,20 @@ pub(crate) struct ExactTypes {
 }
 
 impl ExactTypes {
+    /// Reject exact dates before decoding NaT or units, without entering subclass dispatch.
+    #[inline]
+    pub(crate) fn classify_exact_delta_scalar(
+        &self,
+        value: &Bound<'_, PyAny>,
+        accepts_date: bool,
+    ) -> PyResult<ExactDeltaScalar> {
+        match self.read(value, true, true, false) {
+            None => Ok(ExactDeltaScalar::NotExact),
+            Some(raw) if raw.datetime && !accepts_date => Ok(ExactDeltaScalar::RejectedDate),
+            Some(raw) => Ok(ExactDeltaScalar::Matched(raw.delta()?)),
+        }
+    }
+
     /// Read a proven exact temporal scalar into the Delta ns model. The caller
     /// decides direction and date-only output without using item conversion.
     pub(crate) fn delta_scalar(
@@ -130,9 +144,46 @@ fn scalar_types(py: Python<'_>) -> PyResult<&(Py<PyType>, Py<PyType>)> {
             return Err(crate::error_context::fetch(py));
         }
         let table = api.cast::<*mut pyo3::ffi::PyObject>();
-        let date = Bound::from_borrowed_ptr_or_err(py, *table.add(215))?.cast_into::<PyType>()?;
-        let duration =
-            Bound::from_borrowed_ptr_or_err(py, *table.add(216))?.cast_into::<PyType>()?;
+        // NumPy defines entry 0 as PyArray_GetNDArrayCVersion(void).
+        // The 2.x ABI guarantees both scalar entries before we offset into it.
+        let version = *table;
+        if version.is_null() {
+            return Err(crate::error_context::runtime(
+                "missing NumPy ABI version function",
+            ));
+        }
+        let abi =
+            std::mem::transmute::<*mut pyo3::ffi::PyObject, unsafe extern "C" fn() -> u32>(version);
+        if abi() != 0x0200_0000 {
+            return Err(crate::error_context::runtime("unsupported NumPy C ABI"));
+        }
+        // The ABI check above establishes entry 211, the public
+        // PyArray_GetNDArrayCFeatureVersion(void) function. Require at least
+        // NPY_2_0_API_VERSION before reading the temporal type entries.
+        let feature = *table.add(211);
+        if feature.is_null() {
+            return Err(crate::error_context::runtime(
+                "missing NumPy C API version function",
+            ));
+        }
+        let api_version =
+            std::mem::transmute::<*mut pyo3::ffi::PyObject, unsafe extern "C" fn() -> u32>(feature);
+        if api_version() < 0x12 {
+            return Err(crate::error_context::runtime("unsupported NumPy C API"));
+        }
+        let date = *table.add(215);
+        let duration = *table.add(216);
+        if date.is_null()
+            || duration.is_null()
+            || pyo3::ffi::PyType_Check(date) == 0
+            || pyo3::ffi::PyType_Check(duration) == 0
+        {
+            return Err(crate::error_context::type_error(
+                "invalid NumPy temporal scalar types",
+            ));
+        }
+        let date = Bound::from_borrowed_ptr(py, date).cast_into_unchecked::<PyType>();
+        let duration = Bound::from_borrowed_ptr(py, duration).cast_into_unchecked::<PyType>();
         (date.unbind(), duration.unbind())
     };
     // Publication itself invokes no user code. If a nested prepare won, retain
@@ -246,40 +297,25 @@ impl DateSource {
     // One consumer owns this decode. Inline its native result so it does not
     // introduce a parts-array transfer before the required final constructor.
     #[inline(always)]
-    fn parts(self) -> PyResult<([i64; 7], u16)> {
-        if self.unit == NumpyUnit::Microsecond
-            && let Ok(micros) = i64::try_from(self.ticks)
-        {
-            let parts = crate::parser::objects::microsecond_fields(micros)?;
-            if !(1..=9999).contains(&parts[0]) {
-                return Err(Self::source_year_error(i128::from(parts[0])));
-            }
-            return Ok((parts, 0));
-        }
-        let (year, month, day, micros, tail) =
+    fn civil(self) -> PyResult<crate::civil::CivilNs> {
+        let (year, month, day, clock_ns) =
             if let Some((year, month)) = self.unit.calendar_parts(self.ticks) {
-                (year, month, 1, 0, 0)
+                (year, month, 1, 0)
             } else {
                 let (days, clock_ns) = self.unit.split_days(self.ticks);
                 let (year, month, day) = crate::civil::from_ordinal(days + 719_163)
                     .map_err(crate::error_context::overflow)?;
-                (year, month, day, clock_ns / 1000, (clock_ns % 1000) as u16)
+                (year, month, day, clock_ns)
             };
         if !(1..=9999).contains(&year) {
             return Err(Self::source_year_error(year));
         }
-        Ok((
-            [
-                year as i64,
-                i64::from(month),
-                i64::from(day),
-                (micros / 3_600_000_000) as i64,
-                (micros / 60_000_000 % 60) as i64,
-                (micros / 1_000_000 % 60) as i64,
-                (micros % 1_000_000) as i64,
-            ],
-            tail,
-        ))
+        Ok(crate::civil::CivilNs {
+            year,
+            month,
+            day,
+            clock_ns,
+        })
     }
 
     fn source_year_error(year: i128) -> PyErr {
@@ -297,6 +333,21 @@ pub(crate) enum DeltaScalar {
         clock_ns: u64,
         calendar_unit: bool,
     },
+}
+
+pub(crate) enum ExactDeltaScalar {
+    Matched(DeltaScalar),
+    RejectedDate,
+    NotExact,
+}
+
+/// Prepare NumPy identities only after the builtin operand checks miss.
+#[inline]
+pub(crate) fn classify_exact_delta_scalar(
+    value: &Bound<'_, PyAny>,
+    accepts_date: bool,
+) -> PyResult<ExactDeltaScalar> {
+    ExactTypes::prepare(value.py())?.classify_exact_delta_scalar(value, accepts_date)
 }
 
 /// Resolve disjoint exact NumPy scalars before an unrelated Python type lookup.
@@ -329,75 +380,55 @@ pub(crate) fn apply_delta_date<'py>(
     sign: i64,
     date_only: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    apply_delta_date_impl::<false>(py, fields, input, sign, date_only, None)
-}
-
-/// Apply a NumPy item using only data derived from the same immutable batch.
-/// Real ns tails still use the exact civil core and one final us projection.
-#[inline(always)]
-pub(crate) fn apply_delta_date_batch<'py>(
-    py: Python<'py>,
-    fields: &crate::delta::value::DeltaValue,
-    input: DateSource,
-    sign: i64,
-    date_only: bool,
-    hours: Option<i64>,
-) -> PyResult<Bound<'py, PyAny>> {
-    apply_delta_date_impl::<true>(py, fields, input, sign, date_only, hours)
-}
-
-/// Share exact projection while compiling batch preparation out of scalar calls.
-#[inline(always)]
-fn apply_delta_date_impl<'py, const BATCH: bool>(
-    py: Python<'py>,
-    fields: &crate::delta::value::DeltaValue,
-    input: DateSource,
-    sign: i64,
-    date_only: bool,
-    hours: Option<i64>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let (parts, tail) = input.parts()?;
-    let parts = if tail == 0 {
-        // The complete calendar adapter already handles every Delta, including
-        // subsecond values and absolute clock replacements. A source without
-        // an ns tail needs no duplicate clock-kind checks before that dispatch.
-        let result = match hours {
-            Some(hours) if BATCH => {
-                crate::calendar::apply_hours(fields, parts, sign, !date_only, hours)
-            }
-            _ => crate::calendar::apply(fields, parts, sign, !date_only),
-        };
-        result.map_err(crate::error_context::overflow)?.0
-    } else {
-        let clock = ((parts[3] * 3600 + parts[4] * 60 + parts[5]) * 1_000_000_000 + parts[6] * 1000)
-            as u64
-            + u64::from(tail);
-        let input = crate::civil::CivilNs {
-            year: i128::from(parts[0]),
-            month: parts[1] as u8,
-            day: parts[2] as u8,
-            clock_ns: clock,
-        };
-        let result =
-            crate::civil::apply(fields, input, sign).map_err(crate::error_context::overflow)?;
-        if date_only {
-            [
-                i64::try_from(result.year).map_err(|_| overflow())?,
-                i64::from(result.month),
-                i64::from(result.day),
-                0,
-                0,
-                0,
-                0,
-            ]
-        } else {
-            crate::civil::project_microseconds(result).map_err(crate::error_context::overflow)?
+    // Unit-aligned microseconds fit the narrow ordinal decoder. Other sources
+    // retain their full scaled coordinate through the civil projection.
+    if input.unit == NumpyUnit::Microsecond
+        && let Ok(micros) = i64::try_from(input.ticks)
+    {
+        const DAY_US: i64 = 86_400_000_000;
+        let parts = crate::civil::microsecond_fields(
+            micros.div_euclid(DAY_US) + 719_163,
+            micros.rem_euclid(DAY_US),
+        )
+        .map_err(crate::error_context::overflow)?;
+        if !(1..=9999).contains(&parts[0]) {
+            return Err(DateSource::source_year_error(i128::from(parts[0])));
         }
-    };
-    let year = i32::try_from(parts[0]).map_err(|_| overflow())?;
-    if date_only {
-        return PyDate::new(py, year, parts[1] as u8, parts[2] as u8).map(Bound::into_any);
+        let (output, _) = crate::calendar::apply_datetime(fields, parts, sign)
+            .map_err(crate::error_context::overflow)?;
+        return native_datetime(py, output).map(Bound::into_any);
     }
+    let civil = input.civil()?;
+    if date_only {
+        debug_assert_eq!(civil.clock_ns, 0);
+        let (year, month, day) =
+            crate::civil::apply_midnight(fields, (civil.year, civil.month, civil.day), sign)
+                .map_err(crate::error_context::overflow)?;
+        let year = i64::try_from(year).map_err(|_| {
+            crate::error_context::overflow("integer overflow in Delta date arithmetic")
+        })?;
+        let year = result_year(year)?;
+        return PyDate::new(py, year, month, day).map(Bound::into_any);
+    }
+    if civil.clock_ns == 0 {
+        // DateSource::civil already checked the source year against 1..=9999.
+        let parts = [
+            civil.year as i64,
+            i64::from(civil.month),
+            i64::from(civil.day),
+            0,
+            0,
+            0,
+            0,
+        ];
+        let (output, _) = crate::calendar::apply_datetime(fields, parts, sign)
+            .map_err(crate::error_context::overflow)?;
+        return native_datetime(py, output).map(Bound::into_any);
+    }
+    let result =
+        crate::civil::apply(fields, civil, sign).map_err(crate::error_context::overflow)?;
+    let parts =
+        crate::civil::project_microseconds(result).map_err(crate::error_context::overflow)?;
     native_datetime(py, parts).map(Bound::into_any)
 }
 
@@ -434,6 +465,14 @@ pub(crate) fn duration_scale(code: i32) -> Option<i128> {
     NumpyUnit::from_code(code)?.fixed_scale()
 }
 
+/// Decode an operand unit before checking whether its duration is fixed.
+pub(crate) fn fixed_duration_scale(code: i32) -> PyResult<i128> {
+    let unit = NumpyUnit::from_code(code).ok_or_else(|| unsupported_unit(code, false))?;
+    unit.fixed_scale().ok_or_else(|| {
+        crate::error_context::type_error("fixed durations support W, D, h, m, s, ms, us and ns")
+    })
+}
+
 /// Decode a genuine timedelta64 exported by pandas without narrowing to i64.
 pub(crate) fn duration_nanoseconds(value: &Bound<'_, PyAny>) -> PyResult<Option<i128>> {
     let Some(raw) = ExactTypes::prepare(value.py())?.read(value, false, true, true) else {
@@ -453,7 +492,7 @@ fn overflow() -> PyErr {
     crate::error_context::overflow("integer overflow in NumPy scalar conversion")
 }
 
-/// Unsupported temporal dtypes are type failures, with their actual unit named.
+/// Report unsupported units as values of an otherwise valid temporal dtype.
 fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
     let name = match unit {
         11 => "ps",
@@ -462,7 +501,7 @@ fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
         NUMPY_GENERIC_CODE => "generic",
         _ => "unknown",
     };
-    crate::error_context::type_error(format!(
+    crate::error_context::value_error(format!(
         "unsupported NumPy {} unit '{name}' (code {unit}); supported units are Y, M, W, D, h, m, s, ms, us and ns",
         if datetime {
             "datetime64"
@@ -483,8 +522,8 @@ fn unsupported_unit(unit: i32, datetime: bool) -> PyErr {
 /// rejected rather than converted into a date or duration.
 ///
 /// # Errors
-/// Raises ValueError for NaT, OverflowError on unrepresentable conversions and TypeError for the
-/// frozen unsupported-unit path. NumPy import/type-check errors propagate.
+/// Raises ValueError for NaT or unsupported units and OverflowError on unrepresentable
+/// conversions. NumPy import/type-check errors propagate.
 ///
 /// # Layout contract
 /// The actual scalar type is checked before reading the public C scalar prefix.
@@ -507,11 +546,22 @@ pub(crate) fn datetime_microseconds(value: &Bound<'_, PyAny>) -> PyResult<Option
         .transpose()
 }
 
+fn result_year(year: i64) -> PyResult<i32> {
+    let year = i32::try_from(year).map_err(|_| overflow())?;
+    if !(1..=9999).contains(&year) {
+        return Err(crate::error_context::overflow(
+            "result is outside years 1 through 9999",
+        ));
+    }
+    Ok(year)
+}
+
 /// Construct the same builtin datetime through the initialized public C API.
 /// # Errors
 /// Retains Python's date bounds and allocation errors.
 #[inline(always)]
 fn native_datetime<'py>(py: Python<'py>, parts: [i64; 7]) -> PyResult<Bound<'py, PyDateTime>> {
+    result_year(parts[0])?;
     crate::interop::new_datetime_with_fold(py, parts.map(|field| field as i32), None, 0)?
         .cast_into::<PyDateTime>()
         .map_err(Into::into)
@@ -520,6 +570,22 @@ fn native_datetime<'py>(py: Python<'py>, parts: [i64; 7]) -> PyResult<Bound<'py,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsupported_units_are_values() {
+        Python::initialize();
+        Python::attach(|py| {
+            for code in [11, 12, 13, NUMPY_GENERIC_CODE] {
+                for datetime in [true, false] {
+                    let error = unsupported_unit(code, datetime);
+                    assert!(
+                        error.is_instance_of::<pyo3::exceptions::PyValueError>(py),
+                        "code={code}, datetime={datetime}, error={error:?}"
+                    );
+                }
+            }
+        });
+    }
 
     #[test]
     fn clock_split_preserves_sign_and_wide_dtype_multipliers() {

@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("tests.pldt.test_arrow_outputs", "tests.pldt.test_arrow_timestamp_inputs",
@@ -42,7 +44,7 @@ def test_arrow_lane_selection(mode):
 
 def test_arrow_requirements_are_isolated():
     arrow = ROOT / "requirements-arrow-test.txt"
-    assert "-r requirements-test.txt" in arrow.read_text().splitlines()
+    assert "-r requirements-test.txt" in arrow.read_text(encoding="utf-8").splitlines()
     assert verify._expected_arrow_version(arrow) == "26.0.1"
     for path in [ROOT / "pyproject.toml", *ROOT.glob("requirements-*.txt")]:
         if path != arrow:
@@ -56,7 +58,7 @@ def test_arrow_requirements_are_isolated():
 ])
 def test_invalid_arrow_pin(tmp_path, content):
     path = tmp_path / "requirements.txt"
-    path.write_text(content)
+    path.write_text(content, encoding="utf-8")
     with pytest.raises(AssertionError):
         verify._expected_arrow_version(path)
 
@@ -148,6 +150,17 @@ def test_invalid_lane_stops_before_evidence(tmp_path, mode, case, reason):
                "--evidence", str(evidence)]
     if free != (case == "abi"):
         command.append("--free-threaded")
-    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert result.returncode != 0 and reason in result.stderr, result.stderr
     assert not evidence.exists()
+
+
+def test_green_modules_cannot_replace_the_required_arrow_node(tmp_path, suite):
+    assert check_report(tmp_path, suite)["passed"] == 3
+    reports = verify.receipts.Reports()
+    for module in MODULES:
+        node = module.replace(".", "/") + ".py::test_example"
+        reports.collected[node] = set()
+        reports.passed.add(node)
+    with pytest.raises(ValueError):
+        reports.verify(tmp_path / "arrow-tests.xml", set(), set(verify.ARROW_TEST_TARGETS))

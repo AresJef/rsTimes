@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Configs, Delta, Pydt, parse, parse_to_epoch, parse_str
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("call, category, entry, field", [
     (lambda: Delta(days="one"), TypeError, "Delta()", "days"),
@@ -110,7 +112,7 @@ def test_error_message_failure_propagates_without_display_fallback(exception, en
 
 
 def test_behavior_comparison_keeps_callback_failures_distinct():
-    from outcomes import outcomes_equal
+    from rstimes_test_support.parser_oracle import outcomes_equal
 
     expected = {"error": {"type": "builtins.RuntimeError", "message": "provider failure"}}
     wrapped = {"error": {"type": "rstimes.errors.ParserFailedError", "message": "bad input",

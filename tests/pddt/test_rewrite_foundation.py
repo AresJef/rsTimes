@@ -5,6 +5,8 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
 def test_native_array_retains_unit_missing_and_index_role(unit):

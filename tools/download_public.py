@@ -2,11 +2,15 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import sysconfig
 import time
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
@@ -17,7 +21,7 @@ finally:
 
 def select_position(platform_id: str, python_minor: str, free_threaded: bool):
     """Select one approved physical ABI, never a same-minor ordinary substitute."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     positions = [row for row in release_matrix()["include"]
                  if row["platform"]["id"] == platform_id
@@ -30,7 +34,7 @@ def select_position(platform_id: str, python_minor: str, free_threaded: bool):
 
 def main():
     """Verify one native position against the original CI manifest, without build."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform-id", required=True)

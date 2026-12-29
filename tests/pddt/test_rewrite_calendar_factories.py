@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt, Pydt
 
+pytestmark = pytest.mark.pandas
+
 
 def test_real_date_factories_keep_their_distinct_timezone_meanings():
     source=datetime(2024,5,7,12,34,56,123456,tzinfo=timezone(timedelta(hours=8)))

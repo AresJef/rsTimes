@@ -115,7 +115,7 @@ fn _pldt_text_source(source: PySeries) -> PyResult<TextSource> {
     clippy::too_many_arguments,
     reason = "Prepared text roles and late output metadata use one final SDK export"
 )]
-#[pyo3(signature=(source,target,prepared,format,unit,tz,policy,name=None))]
+#[pyo3(signature=(source,target,prepared,format,unit,tz,policy,name=None,series_receiver=false))]
 fn _pldt_text<'py>(
     source: &Bound<'py, PyAny>,
     target: &Bound<'py, PyAny>,
@@ -125,6 +125,7 @@ fn _pldt_text<'py>(
     tz: Option<PyRef<'_, Context>>,
     policy: PyRef<'_, PolicyContext>,
     name: Option<&Bound<'py, PyString>>,
+    series_receiver: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let (source, prefix) = if let Ok(owner) = source.cast::<TextSource>() {
@@ -149,8 +150,8 @@ fn _pldt_text<'py>(
     } else {
         return Err(crate::error_context::runtime("text preparation is missing"));
     };
-    let zone = tz.map(|context| context.value.clone());
-    let policy = policy.value.clone();
+    let zone = tz.as_ref().map(|context| &context.value);
+    let policy = &policy.value;
     let format = format.as_ref().map(|context| &context.format);
     let entry = if format.is_some() {
         "Pldt.strptime"
@@ -169,17 +170,23 @@ fn _pldt_text<'py>(
                     strict,
                     format,
                     requested,
-                    target: zone.as_ref(),
+                    target: zone,
                     policy,
                     expression: false,
                 },
             )
         })
-        .map_err(|error| error.python(py, entry))?;
+        .map_err(|error| {
+            error.python_parameter(
+                py,
+                entry,
+                (format.is_some() && !series_receiver).then_some("dtstr"),
+            )
+        })?;
     // Name conversion stays after parsing/unit/localization validation, as in
     // the former post-export rename, without cloning a second Pldt wrapper.
     if let Some(name) = name {
-        result.rename(name.to_str()?.into());
+        super::input::rename(&mut result, name.as_any())?;
     }
     super::export(py, &result, target)
 }
@@ -190,7 +197,7 @@ fn _pldt_text<'py>(
     clippy::too_many_arguments,
     reason = "One formatted object input and final assembly boundary"
 )]
-#[pyo3(signature=(data,target,format,unit,tz,policy,cfg=None,size=None,name=""))]
+#[pyo3(signature=(data,target,format,unit,tz,policy,cfg=None,size=None,name=None), text_signature="(data,target,format,unit,tz,policy,cfg=None,size=None,name='')")]
 fn _pldt_format_objects<'py>(
     py: Python<'py>,
     data: &Bound<'py, PyAny>,
@@ -201,7 +208,7 @@ fn _pldt_format_objects<'py>(
     policy: PyRef<'_, PolicyContext>,
     cfg: Option<&Bound<'py, PyAny>>,
     size: Option<usize>,
-    name: &str,
+    name: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let requested = super::input::selected(unit)?;
     if format.native.needs_locale() {
@@ -220,6 +227,8 @@ fn _pldt_format_objects<'py>(
             .map_err(|error| error.python(py, "Pldt.strptime"))?;
     }
     let mut read = |value: &Bound<'py, PyAny>| -> PyResult<()> {
+        rows.ensure_one()
+            .map_err(|error| error.python(py, "Pldt.strptime"))?;
         let Ok(text) = value.cast::<PyString>() else {
             if crate::date_input::date_missing(value)? {
                 rows.missing();
@@ -263,7 +272,11 @@ fn _pldt_format_objects<'py>(
             .map_err(crate::error_context::external)?
             .enumerate()
         {
-            let value = value.map_err(crate::error_context::external)?;
+            let value = value
+                .map_err(crate::error_context::external)
+                .map_err(|error| {
+                    crate::error_context::item(py, error, "Pldt.strptime", "dtstr", row, None, true)
+                })?;
             read(&value).map_err(|error| {
                 crate::error_context::item(
                     py,
@@ -277,15 +290,18 @@ fn _pldt_format_objects<'py>(
             })?;
         }
     }
-    let result = rows
+    let mut result = rows
         .finish(
-            name.into(),
+            Default::default(),
             requested,
             tz.as_ref().map(|value| &value.value),
             &policy.value,
             true,
         )
         .map_err(|error| error.python(py, "Pldt.strptime"))?;
+    if let Some(name) = name {
+        super::input::rename(&mut result, name)?;
+    }
     super::export(py, &result, target)
 }
 

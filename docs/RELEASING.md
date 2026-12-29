@@ -48,13 +48,18 @@ from the wheel and source distribution.
 
 ## 3. PR validation and normal merge
 
-`ci.yml` separates verification from publication:
+[CI](../.github/workflows/ci.yml) calls the read-only
+[build workflow](../.github/workflows/build.yml). PRs to main run `pilot`.
+Only superseded PR runs are cancelled automatically. Main pushes outside
+the ignored paths run `full`, including changes to the root README.
+Manual dispatch accepts either profile. Each push or manual run has its own
+concurrency group. Only a `v*` tag push starts publication.
 
-- PRs to main run the approved `pilot` and Rust quality checks.
-- Main product/build changes run `full`.
-- Manual `pilot` or `full` verification never publishes.
-- A tag push is the only publication trigger; there is no `release published`
-  trigger and no manual publication bypass.
+The `matrix` job runs test hygiene before installing matrix dependencies or
+emitting the schedule. Rust quality depends on this job. The 10 active jobs
+in `pilot` cover selection, Rust, four ordinary platforms at 3.13 and four
+free-threaded positions, including the dedicated macOS arm64 3.14t job.
+They run eight wheel checks and upload no `stage-*` inputs or release bundle.
 
 Run focused release-gate positive/negative tests, the pinned sole Pyright
 checker, Actionlint, installed-package functional checks and a review of the
@@ -70,11 +75,25 @@ merge the expected exact head. Do not force-push main or use an admin bypass.
 
 ## 4. Freeze main and run the full matrix once
 
-Record the merge source commit and tree. The complete matrix is defined by
-`.github/native-matrix.json` and `release_matrix()`, not by a hand-copied table.
-Derive ordinary and free-threaded wheel counts from the approved platform
-and ABI combinations. For 1.2.0, expect 40 wheels and one canonical sdist.
-Check the `Verify complete native wheel and sdist bundle` job.
+Record the merge commit and tree. Compare `release_matrix("full")` with
+`schedule_matrix("full")` from [the manifest tool](../tools/distribution_manifest.py)
+and [the approved matrix](../.github/native-matrix.json). The 32 jobs cover
+40 wheels and one canonical sdist.
+
+- Three jobs select the matrix, check Rust and produce the canonical sdist.
+- Eight ordinary jobs each run 3.13, 3.14 and 3.15 sequentially on one host.
+  Linux x86_64 has a dedicated job. The other seven use `native-gil`.
+  Each ABI has separate wheel, interpreter and evidence paths.
+- Sixteen free-threaded jobs run independently. One covers macOS arm64
+  3.14t and `native-t` covers the other 15 positions.
+- One job runs frozen comparisons. Three rebuild the sdist independently
+  on macOS arm64 (3.13 and 3.14t) and Linux musl arm64 (3.15).
+- The terminal `ci.yml` job `bundle` (Verify complete native wheel and sdist
+  bundle) checks 24 separate wheel groups and the single source archive
+  before merging. Require 40 successful top-level `Verify wheel / <label>`
+  steps (3 + 21 + 16) and match all 40 records in
+  `bundle/verification-proofs.json` to the manifest and tested files.
+  This proof file stays outside `dist/` and off the public release.
 
 Full CI installs the actual produced wheel in isolated environments. It checks
 the selected NumPy/pandas/Polars profiles, core-only and Polars-only roles,
@@ -103,11 +122,37 @@ cache can be available to tag verification under GitHub's normal branch access
 rules. Record actual hits/misses rather than inferring them from identical keys.
 See [GitHub's cache access restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
 
-Save run/job metadata, failure logs, installation receipts and XML while
-artifacts are available. A new source/native requires its own applicable
-evidence. Re-run a failed job only when its fixed source and retained artifacts
-are still valid; never assemble an apparently complete bundle from unrelated
-commits or CI attempts.
+### Retention and retry decisions
+
+In artifact names, `<R>` is the producer's `<run_id>-<run_attempt>`. Retain
+reports and final candidates for seven days, including
+`release-distributions-<R>` and `release-metadata-<R>`. Transfers
+(`stage-source-*`, `stage-dist-*`, `stage-polars-*`, `publication-<R>` and
+`public-verification-metadata-<R>`) expire after two days. Only `bundle`
+has `actions: write`. Its last step lists the current run once after successful
+uploads and deletes only `stage-*` artifacts. Cleanup failures warn and leave
+remaining files to expire. Save logs, XML, receipts and run metadata promptly.
+
+Use `gh run rerun "$run_id" --failed` for a retryable `pilot` or
+`verify-published.yml` failure while required inputs remain available. This
+also works for `full` if `matrix` was cancelled before any job succeeded.
+For a partially successful `full` candidate, rerun **all** jobs with
+`gh run rerun "$run_id"` or dispatch a fresh `full` run on main at the
+approved commit. Never mix attempts or reuse evidence after a source change.
+
+[The release gate](../tools/release_candidate.py) audits attempts 1 through N
+with all job pages. It rejects earlier green runs and inherited successes
+even in intermediate failed attempts, using execution times and prior job
+signatures. The final attempt must match the current successful main run and
+the latest job listing exactly, with all 32 jobs successful and no skips.
+Only a failed or cancelled attempt whose entire nonempty set of unsuccessful,
+non-skipped jobs shows zero-step hosted-runner acquisition cancellations is
+exempt. Require matching GitHub Actions checks and complete, count-matched
+annotation pages with a hosting failure and no user cancellation for each.
+API errors or incomplete history stop certification. Count timeouts, mixed
+failures and unproven cancellations against the two-failure limit. The third
+non-exempt execution must succeed. A fourth green after three real failures
+cannot qualify.
 
 ## 5. Seal the actual CI bundle
 
@@ -167,8 +212,27 @@ raw-audit output, then generate the complete v2 performance receipt.
 Before tagging a release with Pages, run the reviewed Pages checkout's packaged-site
 check on the downloaded PR preview. Use the original worker artifacts for that
 documentation run and the distribution manifest from the successful product CI
-run. Save the site check output separately from the R16 preview qualification
-receipt. Only the latter records the R16 `PASS` decision.
+run. Save the site check output (which records lowercase `pass`) separately from
+the standalone R16 preview qualification receipt (which records uppercase `PASS`;
+by release-process requirement, record `recorded_at` strictly earlier than
+tagging, while `tools/release_records.py` rejects `recorded_at > tagger.date`).
+
+Before opening a `candidate` Pages PR against `documentation.yml`, restore
+`"source_tag"` (for example `"v2.0.0"`, because `documentation.yml`
+unconditionally verifies `target["source_tag"] == "v" + version` even on
+`candidate` PRs) and `"verified_ci"` in `documentation/target.json`, and
+populate `source_tag`, `source_archive`, and `source_archive_sha256` in
+`documentation/_data/source-checkout.json`.
+
+After publication and public readback, roll out Pages in two stages:
+
+- **Stage A (versioned redirect)**: remove any `verified_ci` key from `target.json`,
+  populate the published Release/PyPI URLs and all 41 distribution entries (40
+  wheels plus the `sdist` verified independently by `ci_profile.py`), keep
+  `publication_stage="redirect"` and the previous `default_version`, deploy, and
+  archive public readback.
+- **Stage B (default switch)**: change `default_version` to the new release in a
+  single-line follow-up after Stage A public readback succeeds.
 
 ```sh
 python3 -I -B "$pages_checkout/documentation/_tools/check_site.py" --preview \
@@ -206,15 +270,30 @@ release. Preserve its published assets and the evidence bound to them.
 
 ## 7. GitHub Release, then the same files to PyPI
 
-`publish.yml` resolves the tag and the original qualified CI bundle without
-compilation. It validates source, full CI, matrix, artifacts and any declared
-performance receipt, then uploads the unchanged bundle to workflow storage. The next job
-creates/verifies GitHub Release with `docs/releases/<tag>.md` as its body and
-uploads all matrix wheels, the canonical sdist, `release-manifest.json` and `SHA256SUMS`.
-A tag with a certified receipt also requires `performance-receipt.json`.
-The public installation jobs always consume only the two required metadata files.
-After GitHub succeeds, the `pypi` environment job obtains GitHub OIDC identity
-and publishes the same distributions to PyPI. No long-lived PyPI token is used.
+[Publication](../.github/workflows/publish.yml) runs exactly three jobs in order.
+
+1. `verify` resolves the annotated tag, audits full CI and downloads the
+   certified bundle. It rechecks proofs, recomputes the manifest from source
+   and validates any performance receipt. Keep `evidence/ci-attempt-audit.json`
+   and `evidence/release-authorization.json` in `release-gate-<R>`. Downstream
+   jobs use the producer's `publication-<R>` output, including on retries.
+2. `github-release` creates or checks the Release against
+   `docs/releases/<tag>.md`, fills missing assets and verifies the result.
+   Expect all wheels, the canonical sdist, `release-manifest.json`,
+   `SHA256SUMS` and, only when certified, `performance-receipt.json`.
+   Save `github-release-receipt-<R>`.
+3. `pypi` uses OIDC in the `pypi` environment without checking out code.
+   Inline standard-library checks treat the bundle as data, verify local
+   checksums and allow an absent version or a matching, non-yanked subset.
+   Skip the upload if complete. Read back all 40 wheels and one sdist by
+   filename, SHA-256 and size, then stream the public sdist from
+   `files.pythonhosted.org` and check its bytes and length. Allow up to ten
+   readback attempts 15 seconds apart for transient conditions.
+   Save `pypi-readback-receipt-<R>`.
+
+Before each publishing job writes, it rechecks the annotated tag object and
+commit and the authorized CI run, attempt, main source and successful result.
+Stop on drift. No distribution is rebuilt.
 
 The PyPI identity is configured for this repository/workflow/environment.
 Account login and environment configuration do not prove OIDC upload success;
@@ -223,12 +302,40 @@ release there is no second artificial approval inserted after the tag.
 
 ## 8. Public installation is a distinct completion gate
 
-All approved matrix positions download the exact public PyPI version and
-verify its filename/SHA/native against the original manifest. Ordinary and t
-roles have distinct job labels, artifacts, interpreter ABI paths and flags.
-Linux runs in its matching libc container, with metadata dependencies installed
-inside that container's actual target interpreter. A host installation does
-not install tooling into a container.
+[Public verification](../.github/workflows/verify-published.yml) runs separately
+with read-only permissions. It consumes no artifacts from another run. A
+completed `Publish verified native distributions` run triggers `workflow_run`.
+For the automatic path, `select` checks the payload against GitHub's current
+run for the publisher path, push event, completed success, same repository,
+absence of pull requests, matching run ID and attempt, and matching commit
+and tag. Require a 404 for `refs/heads/<tag>` and exactly three successful
+REST job names in that attempt.
+
+- `Resolve the already tested CI bundle`
+- `Publish verified files to GitHub`
+- `Publish the same verified files with OIDC`
+
+Manual `workflow_dispatch` takes the existing `tag`. Both paths use
+[the default-branch resolver](../tools/resolve_public_tag.py) to verify the
+annotated tag and certificate, public Release manifest and checksums, PyPI
+file set and public sdist bytes. Require both performance fields together or
+neither. If declared, download the public receipt and verify its digest and
+contents. Only then check out the certified commit into `target-source/`.
+Run its matrix and applicable performance validation without `GH_TOKEN`.
+Keep `public-select-receipt-<R>` and pass the producer's
+`public-verification-metadata-<R>` to the install jobs.
+
+The original matrix determines the job count. `v0.2.0b2` has 32 ordinary
+positions in eight `public-install-gil` jobs plus `select` (9 total).
+From `v0.2.0b3` through `v1.1.2` there are 48 positions, and `v1.2.0`
+has 40. Both use 25 jobs including 16 independent `public-install-t` jobs.
+The earlier uncertified `v0.2.0b1` cannot qualify.
+
+Each position checks the downloaded PyPI wheel against the original manifest.
+On desktops and in Linux libc containers, ordinary ABIs run sequentially.
+Reject pre-existing paths, record each ABI failure and move whole `evidence/`
+and `pypi-wheel/` directories aside before continuing. Fail the job if any ABI
+failed. Upload only the collected evidence as `public-verification-*`.
 
 The existing verifier installs the downloaded wheel in isolated environments,
 reads actual package/native locations and runs the approved public functional
@@ -247,13 +354,13 @@ not prove a failed remote write. Save the original error before recovery.
 - If GitHub succeeds but PyPI fails, retain the tag and original bundle. The
   existing publisher checks every present file's exact SHA before `skip-existing`
   may fill missing files. Do not republish changed files under the same version.
-- If upload succeeds but installation verification fails, repair only the
-  validation wiring when that is the demonstrated cause. Use read-only
-  `verify-published.yml` with the original tag; it downloads original release
-  metadata/files and does not upload or rebuild rsTimes. It checks the tag
-  and source, validates the manifest digest, complete matrix and checksums,
-  then downloads and validates the performance receipt only if declared.
-  A missing declared asset blocks all public installation jobs.
+- If upload succeeds but public installation fails, preserve the readback.
+  Repair the verifier only when the evidence identifies a validation defect.
+  Retry failed checks while metadata is available, or dispatch
+  `gh workflow run verify-published.yml --ref main -f tag="$release_tag"`
+  for a fresh read-only verification of the original release. A missing
+  declared performance asset blocks installation.
+
 - If a real published product defect is found, withhold a completion claim and
   report its affected scope. Yank/delete/new-version actions require their
   appropriate explicit decision; a validation repair cannot mask a product bug.
@@ -308,7 +415,9 @@ a performance receipt. Never fabricate a receipt.
 ## Release records
 
 [Release archive](releases/) separates release notes from artifact evidence.
-Published [v1.2.0 notes](releases/v1.2.0.md) summarize user-facing changes,
+Pre-release [v2.0.0 notes](releases/v2.0.0.md) document the 2.0.0 user-facing
+migration and contract changes pending remote full-matrix release CI;
+published [v1.2.0 notes](releases/v1.2.0.md) summarize 1.2.0 user-facing changes,
 and [1.2.0 release records](releases/1.2.0/records/README.md) document the
 frozen tag, CI bundle, publication runs, Pages rollout and local adoption.
 Check the tag, public files, installation results and Pages independently
@@ -339,7 +448,8 @@ gh api repos/AresJef/rsTimes
 gh pr view "$release_pr" --repo AresJef/rsTimes \
   --json number,state,isDraft,headRefOid,baseRefOid,mergeable,statusCheckRollup
 gh api repos/AresJef/rsTimes/environments/pypi
-python tools/distribution_manifest.py --print-matrix full
+python -I -B tools/distribution_manifest.py --print-matrix full
+python -I -B tools/distribution_manifest.py --print-schedule full
 ```
 
 The PyPI project/Trusted Publisher and any required owner login are separate
@@ -347,21 +457,16 @@ from GitHub CLI authentication. The exact version must also be absent from
 PyPI and the proposed tag absent remotely before any new tag is created.
 Do not save output containing credential material.
 
-Set `project` to the absolute checkout root and run the gates from a
-separate evidence directory. Use the installed wheel's test interpreter
-(`test_python`) and the qualified Pyright interpreter (`typing_python`)
-with pinned Node. Set `ORACLE_PACKAGE` to the verified frozen `cytimes`
-package directory in the oracle environment, as in the [development guide](development.md).
-Use fresh absolute paths for `typing_evidence` and `docs_evidence`.
+From a separate evidence directory, run the [testing gates](testing.md)
+against the installed wheel, including full Pyright checks for 3.13, 3.14
+and 3.15 and the public documentation check. Keep fresh evidence for each.
+Set `project` to the absolute checkout root and use the installed wheel's
+test interpreter (`test_python`) for these additional release checks.
 
 ```bash
-oracle_package="${ORACLE_PACKAGE:?Set ORACLE_PACKAGE to the verified frozen cytimes package directory}"
-"$test_python" -I -B -m pytest "$project/tests/test_release_candidate.py" "$project/tests/test_release_b3_gate.py"
-for version in 3.13 3.14 3.15; do
-  "$typing_python" -I -B "$project/tools/check_typing.py" --full --python-version "$version" \
-    --oracle-package "$oracle_package" --evidence-dir "$typing_evidence/$version" || exit 1
-done
-"$test_python" -I -B "$project/tools/check_public_docs.py" --evidence-dir "$docs_evidence"
+"$test_python" -I -B -m pytest -p no:cacheprovider \
+  "$project"/tests/test_release_*.py "$project/tests/test_public_distribution_gate.py" \
+  "$project/tests/test_verify_wheel_arrow.py" "$project/tests/guards"
 ```
 
 The b3-specific test remains a historical regression. A future contract needs
@@ -409,7 +514,7 @@ the actual profile. Run with `-I -B` outside the checkout. Neither tool makes
 an ABI-incompatible wheel compatible; use the actual target interpreter.
 
 Create a certificate from the final CI metadata. Run `validate_ci`,
-`verify_bundle` and `validate_optional_performance` from `release_candidate`
+`verify_bundle`, `verify_verification_proofs` and `validate_optional_performance` from `release_candidate`
 as the local preflight. When attaching a receipt, complete the current raw
 audit first and compute `performance_sha256` with `digest_json`. Save the
 JSON file with real newlines.
@@ -423,11 +528,10 @@ git push origin "refs/tags/${release_tag}"
 gh api "repos/AresJef/rsTimes/git/ref/tags/${release_tag}"
 ```
 
-Follow the tag-triggered `publish.yml`. Its jobs perform GitHub publication,
-OIDC PyPI upload and actual public installation in that order. The only manual
-workflow used for public recovery is the read-only `verify-published.yml` with
-its explicit `tag` input. It has no upload or compilation permission for
-rsTimes. Before any recovery, verify what already exists and compare bytes.
+Follow the tag-triggered `publish.yml` through GitHub publication, PyPI
+OIDC upload and readback. Then follow the separate `verify-published.yml`
+run through public installation. Before recovery, compare the remote bytes
+and use the retry rules in sections 4 and 9.
 
 Starting prompt for a future release:
 

@@ -26,6 +26,9 @@ impl Business {
     /// Find the next valid business day in the given direction.
     #[inline]
     pub fn roll(&self, mut day: i64, direction: i64) -> Result<i64, &'static str> {
+        if direction == 0 || !self.mask.iter().any(|&active| active) {
+            return Err("business roll requires a direction and an active weekday");
+        }
         while !self.valid(day) {
             day = day.checked_add(direction).ok_or(OVERFLOW)?;
         }
@@ -496,6 +499,17 @@ impl Frequency {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn business_roll_requires_progress() {
+        let mut business = Business {
+            mask: [false; 7],
+            holidays: vec![],
+        };
+        assert!(business.roll(0, 1).is_err());
+        business.mask[3] = true;
+        assert!(business.roll(0, 0).is_err());
+    }
 
     #[test]
     fn whole_local_days_preserve_clock_and_calendar_capacity() {

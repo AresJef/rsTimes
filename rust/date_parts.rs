@@ -2,9 +2,11 @@
 use crate::date_input::date_missing;
 use crate::epoch::{self, Options, Unit, Zone};
 use crate::parser::fields::{Lenient, Nano};
+use pyo3::exceptions::PyMemoryError;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyString, PyTime, PyTimeAccess};
+use std::collections::HashMap;
 const NS_DAY: i128 = 86_400_000_000_000;
 #[derive(Clone, Copy)]
 pub(crate) struct Piece {
@@ -12,41 +14,46 @@ pub(crate) struct Piece {
     pub(crate) zone: usize,
 }
 
+fn zone_memory(_: std::collections::TryReserveError) -> PyErr {
+    PyMemoryError::new_err("cannot reserve source timezones")
+}
+
 pub(crate) struct Reader<'a, 'py> {
     clock: bool,
     pub(crate) zones: Vec<Zone>,
-    resolved: Vec<(Py<PyAny>, usize)>,
+    offsets: HashMap<i64, usize>,
+    resolved: HashMap<usize, (Py<PyAny>, usize)>,
     resolver: &'a Bound<'py, PyAny>,
 }
 impl<'a, 'py> Reader<'a, 'py> {
-    pub(crate) fn new(clock: bool, resolver: &'a Bound<'py, PyAny>) -> Self {
-        Self {
+    pub(crate) fn new(clock: bool, resolver: &'a Bound<'py, PyAny>) -> PyResult<Self> {
+        let mut zones = Vec::new();
+        zones.try_reserve_exact(1).map_err(zone_memory)?;
+        zones.push(Zone::Naive);
+        Ok(Self {
             clock,
-            zones: vec![Zone::Naive],
-            resolved: Vec::new(),
+            zones,
+            offsets: HashMap::new(),
+            resolved: HashMap::new(),
             resolver,
-        }
+        })
     }
 
     pub(crate) fn zone(&mut self, raw: Bound<'py, PyAny>) -> PyResult<usize> {
         if raw.is_none() {
             return Ok(0);
         }
-        if let Some((_, id)) = self
-            .resolved
-            .iter()
-            .find(|(source, _)| source.bind(raw.py()).is(&raw))
-        {
+        // Retain the source alongside its address so the address cannot be reused.
+        let identity = raw.as_ptr() as usize;
+        if let Some((_, id)) = self.resolved.get(&identity) {
             return Ok(*id);
         }
-        let zone = self
-            .resolver
-            .call1((&raw,))
-            .map_err(crate::error_context::external)?
-            .unbind();
+        let zone = self.resolver.call1((&raw,))?.unbind();
         let id = self.zones.len();
+        self.zones.try_reserve(1).map_err(zone_memory)?;
+        self.resolved.try_reserve(1).map_err(zone_memory)?;
         self.zones.push(Zone::Object(zone));
-        self.resolved.push((raw.unbind(), id));
+        self.resolved.insert(identity, (raw.unbind(), id));
         Ok(id)
     }
     pub(crate) fn read(&mut self, value: &Bound<'py, PyAny>) -> PyResult<Option<Piece>> {
@@ -87,11 +94,10 @@ impl<'a, 'py> Reader<'a, 'py> {
             ignoretz: true,
             isoformat: true,
             strict: false,
-            iso_only: false,
             cfg: None,
             input_unit: Unit::Second,
         };
-        let mut parsed = if let Ok(text) = value.cast::<PyString>() {
+        let parsed = if let Ok(text) = value.cast::<PyString>() {
             if crate::date_input::missing_text(text) {
                 return Ok(None);
             }
@@ -120,17 +126,49 @@ impl<'a, 'py> Reader<'a, 'py> {
                     ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr()),
                 )
             })?
-        } else if matches!(parsed.zone, Zone::Naive) {
-            0
         } else {
-            let id = self.zones.len();
-            self.zones
-                .push(std::mem::replace(&mut parsed.zone, Zone::Naive));
-            id
+            match parsed.zone {
+                Zone::Naive => 0,
+                Zone::Object(zone) => self.zone(zone.into_bound(value.py()))?,
+                Zone::Offset(us) => {
+                    if let Some(&id) = self.offsets.get(&us) {
+                        id
+                    } else {
+                        self.zones.try_reserve(1).map_err(zone_memory)?;
+                        self.offsets.try_reserve(1).map_err(zone_memory)?;
+                        let id = self.zones.len();
+                        self.zones.push(Zone::Offset(us));
+                        self.offsets.insert(us, id);
+                        id
+                    }
+                }
+            }
         };
         Ok(Some(Piece {
             value: parsed.nanos.rem_euclid(NS_DAY),
             zone,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zone_deduplication_uses_identity_and_retains_sources() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            let resolver = py.eval(c"lambda zone: None", None, None)?;
+            let mut reader = Reader::new(true, &resolver)?;
+            let first = py.eval(c"[]", None, None)?;
+            assert_eq!(reader.zone(first.clone())?, 1);
+            assert_eq!(reader.zone(first)?, 1);
+            for expected in 2..=256 {
+                assert_eq!(reader.zone(py.eval(c"[]", None, None)?)?, expected);
+            }
+            assert_eq!(reader.resolved.len(), 256);
+            Ok(())
+        })
     }
 }

@@ -8,6 +8,9 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
+
 MIN = -(2**63)
 DAY_NS = 86400 * 10**9
 

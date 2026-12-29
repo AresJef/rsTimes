@@ -1,0 +1,64 @@
+name: Build and verify one CPython wheel
+description: Reuse the platform Cargo target and isolate each ABI's files and test receipts.
+inputs:
+  platform-id:
+    description: Approved physical platform
+    required: true
+  python-minor:
+    description: CPython minor version
+    required: true
+  interpreter:
+    description: Desktop executable or Linux maturin interpreter name
+    required: true
+  linux-python:
+    description: Matching interpreter inside the Linux image
+    required: true
+  target:
+    description: Rust target triple
+    required: true
+  manylinux:
+    description: libc policy or off
+    required: true
+  container:
+    description: Pinned Linux image or off
+    required: true
+  profile:
+    description: Full or pilot checks
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Reserve host-owned output directories before container writes
+      shell: bash
+      run: mkdir -p "dist/${{ inputs.python-minor }}" "evidence/${{ inputs.python-minor }}" proofs
+    - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
+      with:
+        command: build
+        maturin-version: v1.15.0
+        rust-toolchain: "1.99.0"
+        target: ${{ inputs.target }}
+        manylinux: ${{ inputs.manylinux }}
+        container: ${{ inputs.container }}
+        args: --release --locked --out dist/${{ inputs.python-minor }} --interpreter "${{ inputs.interpreter }}"
+    - name: Check archive metadata
+      shell: bash
+      run: python -m twine check --strict "dist/${{ inputs.python-minor }}"/*
+    - name: Exercise the installed wheel in its target interpreter
+      shell: bash
+      env:
+        INTERPRETER: ${{ inputs.interpreter }}
+      run: |
+        command=("$INTERPRETER")
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          command=(docker run --rm --volume "$PWD:/project" --workdir /project
+            --env TZ=UTC --env PYTHONUTF8=1 "${{ inputs.container }}" "${{ inputs.linux-python }}")
+        fi
+        "${command[@]}" -I -B tools/verify_wheel.py \
+          --directory "dist/${{ inputs.python-minor }}" --evidence "evidence/${{ inputs.python-minor }}" \
+          --platform-id "${{ inputs.platform-id }}" --python-minor "${{ inputs.python-minor }}" \
+          --mode "${{ inputs.profile }}" --proof-output "proofs/${{ inputs.platform-id }}-${{ inputs.python-minor }}.json"
+    - name: Bind tested files to source
+      shell: bash
+      run: |
+        python tools/distribution_manifest.py --directory "dist/${{ inputs.python-minor }}" \
+          --wheels 1 --sdists 0 --output "evidence/${{ inputs.python-minor }}/distributions.json"

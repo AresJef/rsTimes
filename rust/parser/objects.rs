@@ -11,37 +11,32 @@ pub(crate) fn convert(
     value: &Bound<'_, PyAny>,
     dtclass: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    convert_inner(py, value, dtclass)?.ok_or_else(|| {
-        crate::error_context::expected_type(
-            value,
-            "parse",
-            "dtobj",
-            "a date, datetime, date string, numeric epoch seconds or numpy.datetime64",
-        )
-    })
-}
-
-fn convert_inner(
-    py: Python<'_>,
-    value: &Bound<'_, PyAny>,
-    dtclass: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<Py<PyAny>>> {
+    let api = crate::interop::datetime_api(py)?;
+    let builtin = api.DateTimeType.cast::<ffi::PyObject>();
+    let target = dtclass.filter(|class| !class.is_none() && class.as_ptr() != builtin);
+    let narrow_epoch = |micros: i64| {
+        let fields = microsecond_fields(micros)?;
+        construct(py, fields, py.None().bind(py), 0, target)
+    };
+    let epoch = |micros: i128| match i64::try_from(micros) {
+        Ok(value) => narrow_epoch(value),
+        Err(_) => wide_epoch(py, micros, target),
+    };
     // SAFETY: parser registration initializes the datetime capsule. These real
     // native predicates validate layout before any date/time payload is read;
     // Python __class__ overrides cannot authorize a field read.
     unsafe {
         let pointer = value.as_ptr();
-        let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
-        let target = dtclass.filter(|class| !class.is_none());
-        if ffi::PyDateTime_Check(pointer) != 0 {
-            if crate::interop::needs_true_year(ffi::PyDateTime_GET_YEAR(pointer))
-                && ffi::Py_TYPE(pointer).cast::<ffi::PyObject>() != builtin
+        if ffi::PyObject_TypeCheck(pointer, api.DateTimeType) != 0 {
+            let actual = ffi::Py_TYPE(pointer).cast::<ffi::PyObject>();
+            let matches_target = actual == target.map_or(builtin, Bound::as_ptr);
+            if actual != builtin
+                && crate::interop::needs_true_year(ffi::PyDateTime_GET_YEAR(pointer))
             {
-                return convert_datetime_carrier(py, value, target).map(Some);
+                return convert_datetime_carrier(py, value, target, matches_target);
             }
-            let target_pointer = target.map_or(builtin, Bound::as_ptr);
-            if ffi::Py_TYPE(pointer).cast::<ffi::PyObject>() == target_pointer {
-                return Ok(Some(value.clone().unbind()));
+            if matches_target {
+                return Ok(value.clone().unbind());
             }
             let fields = [
                 ffi::PyDateTime_GET_YEAR(pointer),
@@ -58,7 +53,7 @@ fn convert_inner(
                 && let Some(copied) =
                     crate::pydt::try_pytz_copy(value.cast::<pyo3::types::PyDateTime>()?, target)?
             {
-                return Ok(Some(copied.unbind()));
+                return Ok(copied.unbind());
             }
             return construct(
                 py,
@@ -66,11 +61,10 @@ fn convert_inner(
                 &timezone,
                 i32::from(ffi::PyDateTime_DATE_GET_FOLD(pointer)),
                 target,
-            )
-            .map(Some);
+            );
         }
-        if ffi::PyDate_Check(pointer) != 0 {
-            if target.is_none_or(|class| class.as_ptr() == builtin) {
+        if ffi::PyObject_TypeCheck(pointer, api.DateType) != 0 {
+            if target.is_none() {
                 // The real date predicate proves these stored calendar fields
                 // already fit CPython's date range. Construct midnight directly;
                 // dynamic targets keep the complete field/keyword path below.
@@ -88,7 +82,7 @@ fn convert_inner(
                     None,
                     0,
                 )
-                .map(|value: Bound<'_, PyAny>| Some(value.unbind()));
+                .map(|value: Bound<'_, PyAny>| value.unbind());
             }
             let fields = [
                 i64::from(ffi::PyDateTime_GET_YEAR(pointer)),
@@ -99,72 +93,17 @@ fn convert_inner(
                 0,
                 0,
             ];
-            return construct(py, fields, py.None().bind(py), 0, target).map(Some);
-        }
-        if ffi::PyLong_Check(pointer) != 0 || ffi::PyFloat_Check(pointer) != 0 {
-            if ffi::PyBool_Check(pointer) != 0 {
-                return Err(crate::error_context::type_error(
-                    "boolean values are not date or epoch inputs",
-                ));
-            }
-            if ffi::PyLong_CheckExact(pointer) != 0 {
-                let mut overflow = 0;
-                // SAFETY: exact int was proved above. The public overflow
-                // flag distinguishes a wider native path without creating a
-                // temporary Python exception for an otherwise accepted number.
-                let seconds = ffi::PyLong_AsLongLongAndOverflow(pointer, &mut overflow);
-                if !ffi::PyErr_Occurred().is_null() {
-                    return Err(crate::error_context::fetch(py));
-                }
-                if overflow == 0
-                    && let Some(micros) = seconds.checked_mul(1_000_000)
-                {
-                    return from_microseconds(py, micros, target).map(Some);
-                }
-                return construct(
-                    py,
-                    wide_microsecond_fields(integer_microseconds_wide(value)?)?,
-                    py.None().bind(py),
-                    0,
-                    target,
-                )
-                .map(Some);
-            }
-            // Dynamic numeric conversion runs once. In particular, an OverflowError
-            // raised by user __float__ must not cause a second callback.
-            let seconds = ffi::PyFloat_AsDouble(pointer);
-            if seconds == -1.0 && !ffi::PyErr_Occurred().is_null() {
-                return Err(crate::error_context::fetch(py));
-            }
-            let micros = seconds_to_wide_us(seconds)?;
-            if let Ok(micros) = i64::try_from(micros) {
-                return from_microseconds(py, micros, target).map(Some);
-            }
-            return construct(
-                py,
-                wide_microsecond_fields(micros)?,
-                py.None().bind(py),
-                0,
-                target,
-            )
-            .map(Some);
+            return construct(py, fields, py.None().bind(py), 0, target);
         }
     }
     // The trusted public NumPy API supplies the identity; names and Python
     // module aliases cannot authorize reading a native scalar payload.
-    if crate::numpy_scalar::is_datetime(value)? {
+    if !builtin_number(value) && crate::numpy_scalar::is_datetime(value)? {
         match crate::numpy_scalar::microseconds(value, true) {
-            Ok(Some((micros, true))) => return from_microseconds(py, micros, dtclass).map(Some),
+            Ok(Some((micros, true))) => return narrow_epoch(micros),
             Err(error) if error.is_instance_of::<PyOverflowError>(py) => {
                 if let Some(parsed) = crate::epoch::read_numpy(value)? {
-                    return construct(
-                        py,
-                        wide_microsecond_fields(parsed.nanos.div_euclid(1000))?,
-                        py.None().bind(py),
-                        0,
-                        dtclass,
-                    )
-                    .map(Some);
+                    return epoch(parsed.nanos.div_euclid(1000));
                 }
                 return Err(error);
             }
@@ -172,7 +111,7 @@ fn convert_inner(
             _ => {}
         }
     }
-    Ok(None)
+    epoch(epoch_microseconds(value)?)
 }
 
 /// Decode actual foreign wall fields outside the ordinary object conversion frame.
@@ -183,17 +122,13 @@ fn convert_datetime_carrier(
     py: Python<'_>,
     value: &Bound<'_, PyAny>,
     target: Option<&Bound<'_, PyAny>>,
+    matches_target: bool,
 ) -> PyResult<Py<PyAny>> {
     crate::interop::reject_nat(value, "parse", "dtobj")?;
-    let pointer = value.as_ptr();
-    // SAFETY: the native datetime predicate precedes this helper. A matching
-    // output retains its value and metadata; NaT was rejected above first.
-    unsafe {
-        let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
-        if ffi::Py_TYPE(pointer).cast::<ffi::PyObject>() == target.map_or(builtin, Bound::as_ptr) {
-            return Ok(value.clone().unbind());
-        }
+    if matches_target {
+        return Ok(value.clone().unbind());
     }
+    let pointer = value.as_ptr();
     let fields = if let Some((fields, _)) = crate::interop::timestamp_parts(value)? {
         fields
     } else {
@@ -224,68 +159,43 @@ fn convert_datetime_carrier(
     construct(py, fields, &timezone, fold, target)
 }
 
-/// Convert the parser's accepted numeric seconds without dispatching other input types.
-/// # Errors
-/// Preserves integer range checks and Python's dynamic float conversion errors.
+/// Native Python numeric storage needs no optional temporal type lookup.
+/// Keep the scalar cache cold and avoid imports on these callback-free paths.
 #[inline]
-pub(crate) fn numeric_microseconds(value: &Bound<'_, PyAny>) -> PyResult<i64> {
-    let py = value.py();
-    let pointer = value.as_ptr();
-    // SAFETY: callers have verified a real Python integer or float object.
-    unsafe {
-        Ok(
-            if ffi::PyLong_CheckExact(pointer) != 0 || ffi::PyBool_Check(pointer) != 0 {
-                value
-                    .extract::<i64>()?
-                    .checked_mul(1_000_000)
-                    .ok_or_else(|| {
-                        crate::error_context::overflow(
-                            "seconds exceed the supported microsecond range",
-                        )
-                    })?
-            } else {
-                let seconds = ffi::PyFloat_AsDouble(pointer);
-                if seconds == -1.0 && !ffi::PyErr_Occurred().is_null() {
-                    return Err(crate::error_context::fetch(py));
-                }
-                seconds_to_us(seconds)?
-            },
-        )
+pub(crate) fn builtin_number(value: &Bound<'_, PyAny>) -> bool {
+    crate::py_ffi::is_long(value) || crate::py_ffi::is_float(value)
+}
+
+/// Keep integers exact through scaling and project fractional seconds once.
+pub(super) fn epoch_microseconds(value: &Bound<'_, PyAny>) -> PyResult<i128> {
+    use crate::numeric::MixedNumber;
+    match crate::numeric::scalar_number(value).map_err(crate::error_context::param_error)? {
+        MixedNumber::Int(seconds) => seconds.checked_mul(1_000_000).ok_or_else(|| {
+            crate::error_context::overflow("numeric seconds exceed the supported arithmetic range")
+        }),
+        MixedNumber::Float(seconds) => seconds_to_wide_us(seconds),
     }
 }
 
-pub(crate) fn seconds_to_us(seconds: f64) -> PyResult<i64> {
-    if seconds.is_nan() {
-        return Err(crate::error_context::value_error("seconds must not be NaN"));
-    }
-    if !seconds.is_finite() {
-        return Err(crate::error_context::overflow(format!(
-            "Seconds value must be finite, got '{seconds}'"
-        )));
-    }
-    projected_microseconds(seconds)
-        .ok()
-        .and_then(|micros| i64::try_from(micros).ok())
-        .ok_or_else(|| {
-            crate::error_context::overflow("seconds exceed the supported microsecond range")
-        })
+pub(crate) fn numeric_microseconds(value: &Bound<'_, PyAny>) -> PyResult<i64> {
+    i64::try_from(epoch_microseconds(value)?).map_err(|_| {
+        crate::error_context::overflow("seconds exceed the supported microsecond range")
+    })
 }
 
 fn projected_microseconds(seconds: f64) -> Result<i128, FloatEpochError> {
-    float_epoch_nanos(seconds, 1_000_000_000).map(|nanos| nanos.div_euclid(1_000))
-}
-
-/// Decode exact wide integer seconds only after the ordinary i64 path overflows.
-/// # Errors
-/// Rejects integer multiplication beyond signed128 microseconds.
-#[inline(never)]
-fn integer_microseconds_wide(value: &Bound<'_, PyAny>) -> PyResult<i128> {
-    value
-        .extract::<i128>()?
-        .checked_mul(1_000_000)
-        .ok_or_else(|| {
-            crate::error_context::overflow("numeric seconds exceed the supported arithmetic range")
-        })
+    let nanos = float_epoch_nanos(seconds, 1_000_000_000)?;
+    // Keep nanosecond rounding before flooring negative epochs to microseconds.
+    Ok(
+        match rstimes_core::precision::unit_tick(
+            nanos,
+            rstimes_core::epoch::Unit::Microsecond,
+            true,
+        ) {
+            Ok(value) => i128::from(value),
+            Err(_) => nanos.div_euclid(1_000),
+        },
+    )
 }
 
 /// Convert floating epoch seconds to microseconds before checking the output calendar.
@@ -305,21 +215,24 @@ pub(crate) fn seconds_to_wide_us(seconds: f64) -> PyResult<i128> {
 /// # Errors
 /// Rejects only day numbers outside the shared checked Gregorian kernel.
 pub(crate) fn wide_microsecond_fields(micros: i128) -> PyResult<[i64; 7]> {
-    let days = i64::try_from(micros.div_euclid(86_400_000_000)).map_err(|_| {
-        crate::error_context::overflow("epoch day exceeds the supported calendar range")
-    })?;
-    let ordinal = days
-        .checked_add(719_163)
-        .ok_or_else(|| crate::error_context::overflow("epoch day overflow"))?;
-    crate::civil::microsecond_fields(ordinal, micros.rem_euclid(86_400_000_000) as i64)
-        .map_err(crate::error_context::overflow)
+    crate::civil::epoch_microsecond_fields(micros).map_err(crate::error_context::overflow)
 }
 
 /// Decode exact epoch microseconds with the parser's established range errors.
+#[inline]
 pub(crate) fn microsecond_fields(micros: i64) -> PyResult<[i64; 7]> {
-    let days = micros.div_euclid(86_400_000_000);
-    let time = micros.rem_euclid(86_400_000_000);
-    crate::civil::microsecond_fields(days + 719_163, time).map_err(crate::error_context::overflow)
+    crate::civil::epoch_microsecond_fields_i64(micros).map_err(crate::error_context::overflow)
+}
+
+#[cold]
+#[inline(never)]
+fn wide_epoch(
+    py: Python<'_>,
+    micros: i128,
+    target: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let fields = wide_microsecond_fields(micros)?;
+    construct(py, fields, py.None().bind(py), 0, target)
 }
 
 /// Construct an epoch value through the same checked path used by object parse.
@@ -331,12 +244,14 @@ pub(crate) fn from_microseconds(
     micros: i64,
     dtclass: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
+    let fields = microsecond_fields(micros)?;
+    let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
     construct(
         py,
-        microsecond_fields(micros)?,
+        fields,
         py.None().bind(py),
         0,
-        dtclass,
+        dtclass.filter(|class| !class.is_none() && class.as_ptr() != builtin),
     )
 }
 
@@ -345,10 +260,9 @@ fn construct(
     fields: [i64; 7],
     timezone: &Bound<'_, PyAny>,
     fold: i32,
-    dtclass: Option<&Bound<'_, PyAny>>,
+    custom: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let builtin = crate::interop::datetime_type_ptr(py)?.cast::<ffi::PyObject>();
-    if let Some(class) = dtclass.filter(|class| !class.is_none() && class.as_ptr() != builtin) {
+    if let Some(class) = custom {
         return construct_custom(py, fields, timezone, fold, class);
     }
     let [year, month, day, hour, minute, second, microsecond] = fields;

@@ -1,7 +1,7 @@
 //! Native field/relative transforms over one immutable date-buffer snapshot.
 use super::arguments::Integers;
 use super::buffer::run_native;
-use super::common::{Rows, finish, pack, pack_error, pack_tick};
+use super::common::{Rows, finalize, pack, pack_error, pack_tick};
 use super::zones::Policies;
 use crate::date_transform::{self, Increment};
 use crate::epoch::{Parsed, Unit, Zone};
@@ -34,7 +34,7 @@ pub(super) fn automatic(
 fn transformed(
     wall: i128,
     kind: &str,
-    args: &[PyRef<'_, Integers>],
+    args: &[&Integers],
     row: usize,
     increment: Option<&Increment>,
 ) -> PyResult<i128> {
@@ -124,40 +124,59 @@ type Output<'py> = (Bound<'py, PyBytes>, &'static str, Py<PyAny>, bool);
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
-    reason = "One native array transform with prepared columns and explicit replacement zone"
+    reason = "Preserve field adaptation and explicit timezone replacement at one boundary"
 )]
-#[pyo3(signature=(data,unit,zone,kind,components,entry,policy=None,target=None,replace_zone=false))]
-fn _pddt_transform<'py>(
-    py: Python<'py>,
-    data: super::buffer::InputBytes<'py>,
-    unit: &str,
-    zone: Option<&Bound<'py, PyAny>>,
+fn _pddt_transform_index<'py>(
     kind: &str,
-    components: Vec<Py<Integers>>,
+    adapt: &Bound<'py, PyAny>,
+    index: &Bound<'py, PyAny>,
+    values: &Bound<'py, pyo3::types::PyTuple>,
     entry: &str,
     policy: Option<PyRef<'_, Policies>>,
     target: Option<&Bound<'py, PyAny>>,
     replace_zone: bool,
 ) -> PyResult<Output<'py>> {
-    let data = data.as_slice()?;
+    let length = index.len()?;
+    let roles = date_transform::roles(kind)
+        .ok_or_else(|| crate::error_context::runtime("unknown calendar transform"))?;
+    let mut components = super::common::vector(roles.len())?;
+    // As with zip(values, roles, strict=True), adapt the common prefix first.
+    // A field error precedes a length mismatch, which precedes the snapshot.
+    for (field, value) in values.iter().take(roles.len()).enumerate() {
+        components.push(super::arguments::Component::read(
+            &value, length, entry, kind, field, adapt,
+        )?);
+    }
+    if values.len() < roles.len() {
+        return Err(crate::error_context::value_error(
+            "zip() argument 2 is longer than argument 1",
+        ));
+    }
+    if values.len() > roles.len() {
+        return Err(crate::error_context::value_error(
+            "zip() argument 2 is shorter than argument 1",
+        ));
+    }
+    let args: Vec<_> = components
+        .iter()
+        .map(super::arguments::Component::values)
+        .collect();
+    let py = index.py();
+    let snapshot = super::common::Snapshot::read(index)?;
+    let data = snapshot.data.as_slice()?;
+    let args = args.as_slice();
+    let strict = kind == "replace";
     if !data.len().is_multiple_of(8) {
         return Err(crate::error_context::runtime("invalid date buffer"));
     }
-    let unit = crate::epoch::parse_unit(unit)?;
-    let source = zone.filter(|v| !v.is_none());
+    let unit = crate::epoch::parse_unit(snapshot.unit.to_str()?)?;
+    let source = (!snapshot.zone.is_none()).then_some(&snapshot.zone);
     let output = if replace_zone {
         target.filter(|v| !v.is_none())
     } else {
         source
     };
     let count = data.len() / 8;
-    let expected = crate::date_transform::roles(kind).map_or(0, <[_]>::len);
-    if expected == 0 || components.len() != expected {
-        return Err(crate::error_context::runtime(
-            "invalid prepared transform components",
-        ));
-    }
-    let args: Vec<_> = components.iter().map(|v| v.borrow(py)).collect();
     if args.iter().any(|a| a.0.len().is_some_and(|n| n != count)) {
         return Err(crate::error_context::value_error(
             "every target column must match source length",
@@ -172,7 +191,7 @@ fn _pddt_transform<'py>(
     let output_fixed = super::common::fixed_offset(py, &output_zone)?;
     let same = super::common::same_zone(py, &source_zone, &output_zone)?;
     if same
-        && policy.is_none()
+        && !strict
         && increment.as_ref().is_some_and(Increment::is_zero)
         && match source {
             None => true,
@@ -187,14 +206,16 @@ fn _pddt_transform<'py>(
         ));
     }
     let mut changed_any = !same;
-    if policy.is_none()
+    // Default strict replacement on naive dates has no localization or
+    // policy length check. Fill directly instead of staging Rows and rescanning.
+    if (!strict || (source.is_none() && output.is_none() && policy.is_none()))
         && let (Some(source_offset), Some(output_offset)) = (source_fixed, output_fixed)
     {
         let packed = PyBytes::new_with(py, data.len(), |output| {
-            // Both routes read the same prepared native columns. Their PyRef
-            // guards and owners remain attached for the duration of the fill.
+            // Both routes read the same prepared native columns. Their
+            // owners remain attached for the duration of the fill.
             let mut columns = [&args[0].0; 11];
-            for (column, arg) in columns.iter_mut().zip(&args) {
+            for (column, arg) in columns.iter_mut().zip(args) {
                 *column = &arg.0;
             }
             let columns = &columns[..args.len()];
@@ -244,11 +265,11 @@ fn _pddt_transform<'py>(
         ));
     }
     let mut rows = Rows::new(unit);
-    if policy.is_some() {
+    if strict {
         rows.reserve(count)?;
     }
     let mut values = Vec::new();
-    if policy.is_none() {
+    if !strict {
         values.try_reserve_exact(count).map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("cannot allocate date results")
         })?;
@@ -257,8 +278,8 @@ fn _pddt_transform<'py>(
         let raw: [u8; 8] = *bytes;
         let tick = i64::from_ne_bytes(raw);
         if tick == i64::MIN {
-            if policy.is_some() {
-                rows.missing();
+            if strict {
+                rows.missing()?;
             } else {
                 values.push(None);
             }
@@ -276,11 +297,11 @@ fn _pddt_transform<'py>(
         };
         let changed = shift
             .map_or_else(
-                || transformed(wall, kind, &args, i, increment.as_ref()),
+                || transformed(wall, kind, args, i, increment.as_ref()),
                 |delta| date_transform::shift_wall(wall, delta).map_err(transform_error),
             )
             .map_err(|e| crate::error_context::location(py, e, entry, &format!("result[{i}]")))?;
-        if policy.is_some() {
+        if strict {
             let unchanged = changed == wall && same;
             changed_any |= !unchanged;
             rows.push(
@@ -312,8 +333,9 @@ fn _pddt_transform<'py>(
             values.push(Some(value));
         }
     }
-    let (packed, zone) = if let Some(policy) = &policy {
-        let (packed, _, zone) = finish(py, rows, Some(unit), output, entry, policy)?;
+    let (packed, zone) = if strict {
+        let (packed, _, zone) =
+            finalize::<true>(py, rows, Some(unit), output, entry, policy.as_deref())?;
         (packed, zone)
     } else {
         (
@@ -325,7 +347,7 @@ fn _pddt_transform<'py>(
 }
 
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pddt_transform, module)?)
+    module.add_function(wrap_pyfunction!(_pddt_transform_index, module)?)
 }
 
 #[cfg(test)]

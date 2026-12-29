@@ -22,6 +22,33 @@ pub struct CivilNs {
     pub clock_ns: u64,
 }
 
+/// Split signed Unix microseconds into Gregorian fields without imposing a host year range.
+#[inline]
+pub fn epoch_microsecond_fields(micros: i128) -> Result<[i64; 7], &'static str> {
+    if let Ok(value) = i64::try_from(micros) {
+        return epoch_microsecond_fields_i64(value);
+    }
+    let day = i128::from(MICROS_PER_DAY);
+    let days = i64::try_from(micros.div_euclid(day))
+        .map_err(|_| "epoch day exceeds the supported calendar range")?;
+    microsecond_fields(
+        days.checked_add(719_163).ok_or("epoch day overflow")?,
+        micros.rem_euclid(day) as i64,
+    )
+}
+
+const MICROS_PER_DAY: i64 = 86_400_000_000;
+
+/// Split signed 64-bit epoch microseconds without widening the clock.
+#[inline]
+pub fn epoch_microsecond_fields_i64(micros: i64) -> Result<[i64; 7], &'static str> {
+    // Even the extreme i64 ticks are fewer than 107 million days from 1970.
+    microsecond_fields(
+        micros.div_euclid(MICROS_PER_DAY) + 719_163,
+        micros.rem_euclid(MICROS_PER_DAY),
+    )
+}
+
 /// Decode a validated ordinal and clock without scaling wide epoch microseconds.
 #[inline]
 pub fn microsecond_fields(ordinal: i64, clock: i64) -> Result<[i64; 7], &'static str> {
@@ -80,7 +107,7 @@ pub fn apply_fixed_hours_tick(
     unit: Unit,
     offset_us: i64,
     fields: &DeltaValue,
-    hours: i64,
+    hours: &crate::calendar::PreparedHours,
     sign: i64,
 ) -> Result<i64, &'static str> {
     // Split at the source resolution before adding the offset. The remainder
@@ -204,6 +231,7 @@ pub struct RelativeDateMove {
 
 impl RelativeDateMove {
     /// Prepare a delta that moves only the calendar date.
+    #[inline(always)]
     pub fn prepare(value: &DeltaValue, sign: i64) -> Option<Self> {
         debug_assert!(matches!(sign, -1 | 1));
         Some(Self {
@@ -215,7 +243,7 @@ impl RelativeDateMove {
 
     /// Resolve a valid source date and bounded clock carry without wide casts.
     #[inline(always)]
-    pub fn apply(self, input: [i64; 3], clock_carry: i64) -> Option<[i64; 3]> {
+    pub fn apply(&self, input: [i64; 3], clock_carry: i64) -> Option<[i64; 3]> {
         let mut year = input[0].checked_add(self.years)?;
         let mut month = input[1] + self.months;
         if month > 12 {
@@ -268,7 +296,7 @@ pub fn apply_date(
     {
         return Ok(date);
     }
-    let (mut year, mut month, day, weekday) = if absolute.is_empty() {
+    let (mut year, mut month, day, weekday) = if !absolute.replaces_date() {
         (input.0, i64::from(input.1), input.2, None)
     } else {
         (
@@ -329,6 +357,68 @@ pub fn apply_date(
     Ok((year, month, day))
 }
 
+#[inline]
+fn adjusted_clock(value: &DeltaValue, original: u64, sign: i64) -> i64 {
+    // Both canonical clocks are below a day. The signed combination and one
+    // carry fit i64; the large day group remains wide until the target exit.
+    let absolute = value.absolute();
+    let replaced_clock = if absolute.replaces_clock() {
+        let hour = absolute
+            .get(Field::Hour)
+            .unwrap_or((original / 3_600_000_000_000) as i64);
+        let minute = absolute
+            .get(Field::Minute)
+            .unwrap_or((original / 60_000_000_000 % 60) as i64);
+        let second = absolute
+            .get(Field::Second)
+            .unwrap_or((original / 1_000_000_000 % 60) as i64);
+        let fraction = if let Some(microsecond) = absolute.get(Field::Microsecond) {
+            microsecond * 1000 + absolute.get(Field::Nanosecond).unwrap_or(0)
+        } else {
+            (original / 1000 % 1_000_000) as i64 * 1000
+                + absolute
+                    .get(Field::Nanosecond)
+                    .unwrap_or((original % 1000) as i64)
+        };
+        hour * 3_600_000_000_000 + minute * 60_000_000_000 + second * 1_000_000_000 + fraction
+    } else {
+        original as i64
+    };
+    replaced_clock + sign * value.clock_ns() as i64
+}
+
+/// Apply to midnight, retaining only the containing date after exact clock carry.
+#[inline(always)]
+pub fn apply_midnight(
+    value: &DeltaValue,
+    input: (i128, u8, u8),
+    sign: i64,
+) -> Result<(i128, u8, u8), &'static str> {
+    if !matches!(sign, -1 | 1) {
+        return Err(OVERFLOW);
+    }
+    // A canonical relative clock is in [0, one day). Starting at midnight,
+    // only subtraction of a nonzero clock can reach the preceding day.
+    if value.absolute().is_empty() {
+        let carry = -i64::from(sign < 0 && value.clock_ns() != 0);
+        if let Some(date) = small_relative_date(value, input, sign, carry) {
+            return Ok(date);
+        }
+    }
+    apply_midnight_wide(value, input, sign)
+}
+
+#[cold]
+#[inline(never)]
+fn apply_midnight_wide(
+    value: &DeltaValue,
+    input: (i128, u8, u8),
+    sign: i64,
+) -> Result<(i128, u8, u8), &'static str> {
+    let carry = adjusted_clock(value, 0, sign).div_euclid(NS_PER_DAY as i64);
+    apply_date(value, input, sign, carry)
+}
+
 /// Apply one canonical Delta, preserving ns until a separate final projection.
 pub fn apply(value: &DeltaValue, input: CivilNs, sign: i64) -> Result<CivilNs, &'static str> {
     if !matches!(sign, -1 | 1) {
@@ -357,32 +447,7 @@ pub fn apply(value: &DeltaValue, input: CivilNs, sign: i64) -> Result<CivilNs, &
             clock_ns: input.clock_ns,
         });
     }
-    // Both canonical clocks are below a day. The signed combination and one
-    // carry fit i64; the large day group remains wide until the target exit.
-    let original = input.clock_ns;
-    let replaced_clock = if absolute.replaces_clock() {
-        let hour = absolute
-            .get(Field::Hour)
-            .unwrap_or((original / 3_600_000_000_000) as i64);
-        let minute = absolute
-            .get(Field::Minute)
-            .unwrap_or((original / 60_000_000_000 % 60) as i64);
-        let second = absolute
-            .get(Field::Second)
-            .unwrap_or((original / 1_000_000_000 % 60) as i64);
-        let fraction = if let Some(microsecond) = absolute.get(Field::Microsecond) {
-            microsecond * 1000 + absolute.get(Field::Nanosecond).unwrap_or(0)
-        } else {
-            (original / 1000 % 1_000_000) as i64 * 1000
-                + absolute
-                    .get(Field::Nanosecond)
-                    .unwrap_or((original % 1000) as i64)
-        };
-        hour * 3_600_000_000_000 + minute * 60_000_000_000 + second * 1_000_000_000 + fraction
-    } else {
-        original as i64
-    };
-    let clock = replaced_clock + sign * value.clock_ns() as i64;
+    let clock = adjusted_clock(value, input.clock_ns, sign);
     let clock_ns = clock.rem_euclid(NS_PER_DAY as i64) as u64;
     let (year, month, day) = apply_date(
         value,
@@ -468,6 +533,41 @@ pub fn apply_wall_delta(value: &DeltaValue, wall: i128, sign: i64) -> Result<i12
 mod tests {
     use super::*;
     use crate::delta::value::AbsoluteFields;
+
+    #[test]
+    fn epoch_microseconds_preserve_proleptic_dates_and_negative_clocks() {
+        for (micros, fields) in [
+            (-62_135_596_800_000_001, [0, 12, 31, 23, 59, 59, 999_999]),
+            (-62_135_596_800_000_000, [1, 1, 1, 0, 0, 0, 0]),
+            (-1, [1969, 12, 31, 23, 59, 59, 999_999]),
+            (951_782_400_000_000, [2000, 2, 29, 0, 0, 0, 0]),
+            (253_402_300_799_999_999, [9999, 12, 31, 23, 59, 59, 999_999]),
+            (253_402_300_800_000_000, [10000, 1, 1, 0, 0, 0, 0]),
+        ] {
+            assert_eq!(epoch_microsecond_fields(micros), Ok(fields));
+        }
+    }
+
+    #[test]
+    fn epoch_microseconds_cross_native_width_and_day_limits() {
+        for edge in [i64::MIN, i64::MAX] {
+            for offset in -1..=1 {
+                let micros = i128::from(edge) + offset;
+                let fields = epoch_microsecond_fields(micros).unwrap();
+                assert_eq!(fields_nanos(fields, 0), Ok(micros * 1000));
+            }
+        }
+        for micros in [i128::MIN, i128::MAX] {
+            assert_eq!(
+                epoch_microsecond_fields(micros),
+                Err("epoch day exceeds the supported calendar range")
+            );
+        }
+        assert_eq!(
+            epoch_microsecond_fields(i128::from(i64::MAX) * 86_400_000_000),
+            Err("epoch day overflow")
+        );
+    }
 
     #[test]
     fn small_relative_dates_match_independent_ordinal_movement() {

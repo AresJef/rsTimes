@@ -6,7 +6,6 @@ use super::edit::{
 use super::{Configs, edit, new_display_cache, read, write, zones};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PySet, PyString, PyTuple};
-use std::sync::Arc;
 
 const STATE_TAG: &str = "rstimes.Configs";
 fn snapshot_state(slf: &Bound<'_, Configs>) -> PyResult<Py<PyAny>> {
@@ -16,11 +15,11 @@ fn snapshot_state(slf: &Bound<'_, Configs>) -> PyResult<Py<PyAny>> {
         (cfg.flags(), cfg.owners.clone(), cfg.zones.clone())
     };
     let mut containers = Vec::with_capacity(8);
-    for (i, owner) in all.into_iter().enumerate() {
-        containers.push(build_display(py, &owner, i)?);
+    for (i, owner) in all.iter().enumerate() {
+        containers.push(build_display(py, owner, i)?);
     }
     let namespaces = PyTuple::new(py, containers)?;
-    let regions = zones::names(py, &zones)?;
+    let regions = zones::names(py, zones.as_deref())?;
     Ok((STATE_TAG, 2, flags.0, flags.1, namespaces, regions)
         .into_pyobject(py)?
         .into_any()
@@ -80,7 +79,7 @@ impl Configs {
                     "an exact int",
                 ));
             }
-            if tag.extract::<String>()? != STATE_TAG {
+            if crate::error_context::argument_text(tag.cast::<PyString>()?, "state.tag")? != STATE_TAG {
                 return Err(crate::error_context::argument(
                     slf.py(),
                     crate::error_context::value_error("unsupported configuration state tag"),
@@ -172,7 +171,7 @@ impl Configs {
             })?;
             let regions = zones::from_set(Some(&keys), true)?;
             let mut unavailable: Vec<_> = regions
-                .values()
+                .iter().map(|(_,zone)| zone)
                 .filter(|zone| zone.object.is_none())
                 .map(|zone| zone.key.as_str())
                 .collect();
@@ -206,7 +205,7 @@ impl Configs {
                 (
                     std::mem::replace(&mut cfg.owners, incoming),
                     std::mem::replace(&mut cfg.cache, new_display_cache()),
-                    std::mem::replace(&mut cfg.zones, Arc::new(regions)),
+                    std::mem::replace(&mut cfg.zones, regions.shared()),
                 )
             };
             drop(retired);

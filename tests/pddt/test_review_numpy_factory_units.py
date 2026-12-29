@@ -4,6 +4,9 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 NAT = -(2**63)
 
 

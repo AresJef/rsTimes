@@ -6,6 +6,9 @@ import pandas as pd
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('unit',[None,'s','ms','us','ns'])
 def test_integer_nat_is_missing_at_construction_only(unit):
     result=Pddt([-2**63],unit=unit)
@@ -100,6 +103,10 @@ def test_numpy_integer_named_construction_does_not_round_through_float(method,un
     ([np.datetime64('NaT','ms')],'ms'),([np.datetime64('NaT','us')],'us'),([np.datetime64('NaT','ns')],'ns'),
     (np.array([float('nan')]),'ns'),(pd.Series([float('nan')]),'ns')])
 def test_missing_source_resolution_follows_fixed_pandas3(values,expected):
+    if isinstance(values, list) and type(values[0]) is float and values[0] == -2**63:
+        with pytest.raises(TypeError, match=r"data\[0\]"):
+            Pddt(values)
+        return
     x=Pddt(values)
     assert x.unit==expected and x.isna().all()
 

@@ -4,29 +4,49 @@ from email.message import Message
 import importlib
 import os
 from pathlib import Path
-import subprocess
+import re
 import sys
 from textwrap import dedent
 
 import pytest
 
+pytestmark = [pytest.mark.core, pytest.mark.heavy]
+
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 ENTRY_POINTS = {
     "release_candidate": {"validate_ci": 3, "validate_performance": 3,
-                          "validate_optional_performance": 2, "verify_bundle": 2},
+                          "validate_optional_performance": 2, "verify_bundle": 2,
+                          "verify_verification_proofs": 2},
     "distribution_manifest": {
-        "release_matrix": 0, "validate_requirements": 2, "archive_paths": 1,
+        "release_matrix": 0, "schedule_matrix": 0, "validate_requirements": 2, "archive_paths": 1,
         "check_wheel": 2, "check_sdist": 2, "matrix_key": 1, "validate_matrix": 1,
         "validate_cargo_versions": 2, "production_files": 0,
     },
-    "github_release": {"gh": 0, "api": 1, "verify_remote_files": 4, "verify_release_metadata": 5},
+    "github_release": {"gh": 0, "api": 1, "api_paginated": 1, "check_pre_write_drift": 6,
+                       "verify_remote_files": 4, "verify_release_metadata": 5},
     "verify_wheel": {},
+    "verify_pypi_distribution": {"verify_pre": 1, "verify_post": 1},
+    "resolve_public_tag": {"verify_origin": 2, "prepare_matrix": 3},
+    "check_test_hygiene": {},
+    "check_public_docs": {},
+    "verify_rust_tests": {},
+    "record_fixed_pandas3": {},
+    "_test_receipt": {"prepare": 1, "xml_counts": 1, "read": 2, "check_docs": 2},
     "run_release_tests": {"run_tests": 1},
     "wheel_smoke": {},
     "download_public": {"select_position": 3},
     "prepare_polars_ci": {"source_files": 1},
 }
+
+
+def optimization_mode(mode):
+    env = os.environ.copy()
+    env.pop("PYTHONOPTIMIZE", None)
+    if mode == "isolated-env":
+        env["PYTHONOPTIMIZE"] = "1"
+        return [], env
+    return ["-O"], env
 
 
 @pytest.mark.parametrize("name", ENTRY_POINTS)
@@ -35,22 +55,57 @@ def test_no_removable_assertions(name):
     assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
 
 
+CLI_PROBE = """
+from pathlib import Path
+import runpy
+import sys
+
+sys.argv = sys.argv[1:]
+script = Path(sys.argv[0])
+root = script.parents[1]
+accesses = []
+
+def observe(event, args):
+    if event == "open" and isinstance(args[0], str):
+        path = Path(args[0]).absolute()
+        if path != script and (path.is_relative_to(root) or "site-packages" in path.parts):
+            accesses.append(str(path))
+
+sys.addaudithook(observe)
+try:
+    runpy.run_path(str(script), run_name="__main__")
+finally:
+    print(accesses)
+"""
+
+
 @pytest.mark.parametrize("name", ENTRY_POINTS)
-def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path):
-    result = subprocess.run(
-        [sys.executable, "-O", "-I", "-B", TOOLS / f"{name}.py", "--help"],
-        cwd=tmp_path, capture_output=True, text=True,
-    )
-    assert result.returncode != 0
-    assert "RuntimeError: Release checks" in result.stderr
-    assert "PYTHONOPTIMIZE" in result.stderr
+@pytest.mark.parametrize("mode", ["explicit", "isolated-env"])
+@pytest.mark.parametrize("no_site", [False, True], ids=["site", "no-site"])
+def test_optimized_cli_refuses_before_argument_parsing(name, tmp_path, mode, no_site):
+    from rstimes_test_support.subproc import run_isolated_python
+
+    flags, env = optimization_mode(mode)
+    if no_site:
+        flags.insert(0, "-S")
+    script = TOOLS / f"{name}.py"
+    for prefix in ([], ["-c", CLI_PROBE]):
+        result = run_isolated_python(*flags, *prefix, script, "--help", cwd=tmp_path, env=env)
+        assert result.returncode == 1
+        if prefix:
+            assert result.stdout.strip() == "[]"
+        error = result.stderr.splitlines()[-1]
+        assert error.startswith("RuntimeError: Release checks") and "PYTHONOPTIMIZE" in error
     assert not list(tmp_path.iterdir())
 
 
 def test_imported_gates_and_invalid_inputs_under_optimization(tmp_path):
-    subprocess.run([sys.executable, "-O", "-I", "-B", __file__], cwd=tmp_path, check=True)
-    subprocess.run([sys.executable, "-B", "-s", __file__], cwd=tmp_path,
-                   env={**os.environ, "PYTHONOPTIMIZE": "1"}, check=True)
+    from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+    run_isolated_python("-O", __file__, cwd=tmp_path, check=True)
+    run_env_optimized_python(__file__, cwd=tmp_path, check=True)
+    _, env = optimization_mode("isolated-env")
+    run_isolated_python(__file__, cwd=tmp_path, env=env, check=True)
     assert not list(tmp_path.iterdir())
 
 
@@ -62,12 +117,18 @@ def _reject_actions(event, args):
 
 
 def _optimized_checks():
-    if __debug__:
+    if __debug__ and not os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Run this probe under -O")
     sys.path.insert(0, str(TOOLS))
-    modules = {name: importlib.import_module(name) for name in ENTRY_POINTS}
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from test_release_candidate import HISTORICAL, complete_performance_receipt
+    try:
+        modules = {name: importlib.import_module(name) for name in ENTRY_POINTS}
+    finally:
+        sys.path.pop(0)
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "_support"))
+    try:
+        from rstimes_test_support.packaging import HISTORICAL, complete_performance_receipt
+    finally:
+        sys.path.pop(0)
 
     sys.addaudithook(_reject_actions)
     for name, functions in ENTRY_POINTS.items():
@@ -75,6 +136,9 @@ def _optimized_checks():
             with pytest.raises(RuntimeError, match="Release checks.*-O.*PYTHONOPTIMIZE"):
                 getattr(modules[name], function)(*([None] * count))
             print("Rejected", name, function)
+
+    with pytest.raises(RuntimeError, match="PYTHONOPTIMIZE"):
+        modules["release_candidate"].collect_ci_history(None, api_get=None, paginated=None)
 
     # Exercise the underlying predicates independently of the public guards.
     candidate = modules["release_candidate"]
@@ -109,14 +173,29 @@ if __name__ == "__main__":
     _optimized_checks()
 
 
-@pytest.fixture(params=["publish.yml", "verify-published.yml"])
+def workflow_blocks():
+    directory = TOOLS.parent / ".github"
+    paths = sorted((directory / "workflows").glob("*.yml"))
+    paths.extend(sorted((directory / "actions").glob("*/action.yml")))
+    runtime = directory / "actions/internal-polars-runtime/action.yml"
+    assert runtime in paths
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        blocks = re.findall(r"<<'PYCODE'\n(.*?)^ +PYCODE$", source, re.M | re.S)
+        assert len(blocks) == source.count("<<'PYCODE'")
+        if path.parent.name == "workflows":
+            assert blocks
+        if path == runtime:
+            assert len(blocks) >= 2
+            for output in ("GITHUB_OUTPUT", "GITHUB_ENV"):
+                assert any(output in body for body in blocks)
+        for number, body in enumerate(blocks, 1):
+            yield pytest.param(dedent(body), id=f"{path.relative_to(directory).as_posix()}-{number}")
+
+
+@pytest.fixture(params=list(workflow_blocks()))
 def workflow_gate(request):
-    workflow = TOOLS.parent / ".github/workflows" / request.param
-    source = workflow.read_text(encoding="utf-8")
-    start = "<<'PYCODE'\n"
-    end = "          PYCODE\n"
-    assert source.count(start) == source.count(end) == 1
-    return dedent(source.split(start, 1)[1].split(end, 1)[0])
+    return request.param
 
 
 def test_workflow_gate_has_no_removable_assertions(workflow_gate):
@@ -124,23 +203,42 @@ def test_workflow_gate_has_no_removable_assertions(workflow_gate):
     assert not [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
 
 
-@pytest.mark.parametrize("flags", [["-I", "-O"], ["-s"]], ids=["explicit", "environment"])
-def test_workflow_gate_refuses_optimization_before_io(tmp_path, workflow_gate, flags):
+@pytest.mark.parametrize("mode", ["explicit", "environment", "isolated-env"])
+def test_workflow_gate_refuses_optimization_before_io(tmp_path, workflow_gate, mode):
     probe = """
 import sys
 
 def reject_io(event, args):
-    if event == "open" and str(args[0]).endswith("release-manifest.json"):
-        raise AssertionError("Unexpected manifest read")
-    if event in {"urllib.Request", "socket.connect", "subprocess.Popen"}:
+    if event == "open" and not str(args[0]).endswith((".py", ".pyc")):
+        raise AssertionError("Unexpected file access")
+    if event in {"urllib.Request", "socket.connect", "subprocess.Popen", "os.mkdir", "os.rename", "os.remove"}:
         raise AssertionError("Unexpected release action")
 
 sys.addaudithook(reject_io)
 """
-    result = subprocess.run([sys.executable, "-B", *flags, "-c", probe + workflow_gate],
-                            cwd=tmp_path, capture_output=True, text=True,
-                            env={**os.environ, "PYTHONOPTIMIZE": "1"})
+    from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+    if mode == "environment":
+        result = run_env_optimized_python("-c", probe + workflow_gate, cwd=tmp_path)
+    else:
+        flags, env = optimization_mode(mode)
+        result = run_isolated_python(*flags, "-c", probe + workflow_gate, cwd=tmp_path, env=env)
     assert result.returncode != 0
     error = "RuntimeError: Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE."
     assert result.stderr.rstrip().endswith(error)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("mode", ["explicit", "environment"])
+def test_optimized_public_docs_creates_no_evidence(tmp_path, mode):
+    from rstimes_test_support.subproc import run_env_optimized_python, run_isolated_python
+
+    evidence = tmp_path / "docs"
+    command = (TOOLS / "check_public_docs.py", "--evidence-dir", evidence)
+    if mode == "explicit":
+        result = run_isolated_python("-O", *command, cwd=tmp_path)
+    else:
+        result = run_env_optimized_python(*command, cwd=tmp_path)
+    assert result.returncode != 0
+    assert "RuntimeError" in result.stderr and "PYTHONOPTIMIZE" in result.stderr
+    assert not evidence.exists()

@@ -21,26 +21,9 @@ pub enum Inclusive {
     Neither,
 }
 
-macro_rules! options {
-    ($kind:ident, $message:literal, $($name:literal => $value:expr),+ $(,)?) => {
-        impl $kind {
-            /// Public spellings, also exported for creation-time checks.
-            pub const SPELLINGS: &'static [&'static str] = &[$($name),+];
-
-            /// Decode an option independently at each input boundary.
-            pub fn parse(value: &str) -> Result<Self, Error> {
-                match value {
-                    $($name => Ok($value),)+
-                    _ => Err(Error::Value($message)),
-                }
-            }
-        }
-    };
-}
-
 options!(
     Inclusive,
-    "inclusive must be 'one', 'both' or 'neither'",
+    Error, Error::Value("inclusive must be 'one', 'both' or 'neither'"),
     "one" => Self::One,
     "both" => Self::Both,
     "neither" => Self::Neither,
@@ -69,7 +52,7 @@ pub enum Bucket {
 }
 options!(
     Bucket,
-    "unit must be Y, Q, M, W, D, h, m, min, s, ms, us or ns",
+    Error, Error::Value("unit must be Y, Q, M, W, D, h, m, min, s, ms, us or ns"),
     "Y" => Self::Calendar(op::BUCKET_YEAR),
     "Q" => Self::Calendar(op::BUCKET_QUARTER),
     "M" => Self::Calendar(op::BUCKET_MONTH),
@@ -84,6 +67,9 @@ options!(
     "ns" => Self::Fixed(1),
 );
 impl Bucket {
+    /// Scalar differences stop at microseconds.
+    pub const PYDT_SPELLINGS: &'static [&'static str] = Self::SPELLINGS.split_at(11).0;
+
     /// Compute the boundary index of an epoch coordinate.
     pub fn index(self, value: i128) -> Result<i128, Error> {
         match self {

@@ -7,6 +7,9 @@ import pytest
 from rstimes import Configs,Delta,Pydt,parse_str
 from rstimes.pydt import _restore_pydt
 
+pytestmark = pytest.mark.core
+
+
 NY=ZoneInfo('America/New_York')
 GAP=datetime(2024,3,10,2,30,tzinfo=NY)
 WALL=(datetime(2024,3,10,2,30)-datetime(1970,1,1)).total_seconds()
@@ -120,6 +123,7 @@ def test_midnight_factories_also_share_strict_creation(factory):
         factory()
 
 
+@pytest.mark.pandas
 def test_arbitrary_zoneinfo_file_key_does_not_bypass_regional_validation():
     from importlib.resources import files
     # The declared test dependency supplies the same real TZif resource on

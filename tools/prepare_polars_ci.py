@@ -11,11 +11,15 @@ import ast
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import sysconfig
 import tarfile
 import urllib.request
 import zipfile
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 from packaging.utils import parse_wheel_filename
 
@@ -30,7 +34,7 @@ def digest(path: Path) -> str:
 
 def source_files(source: Path) -> dict[str, str]:
     """Hash source inputs, separating the one official build.rs Python output."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     result = {}
     for directory, children, names in source.walk():
@@ -47,7 +51,7 @@ def source_files(source: Path) -> dict[str, str]:
 
 def main() -> None:
     """Prepare once or prove the same official source remained unchanged."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("prepare", "check"))

@@ -10,6 +10,8 @@ import pytest
 
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
 
 def test_reduce_ex_keyword_and_calendar_year_are_runtime_contracts():
     value = Pydt(2021, 1, 1)
@@ -23,6 +25,8 @@ def test_reduce_ex_keyword_and_calendar_year_are_runtime_contracts():
         value.__reduce_ex__()
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 @pytest.mark.parametrize("method, fine, four, coarse", (
     ("floor", [3, 6, None], [4, 6, None], [0, 0, None]),
     ("ceil", [6, 9, None], [6, 8, None], [3000, 3000, None]),
@@ -79,6 +83,7 @@ def test_rounding_complete_eager_and_expression(method, fine, four, coarse):
                 getattr(owner, method)(freq)
 
 
+@pytest.mark.polars
 def test_array_direct_and_numpy_option_preparation():
     pytest.importorskip("polars")
     from rstimes import Pldt

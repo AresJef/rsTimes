@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import Configs, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.core
+
 
 def test_named_date_retains_the_configured_comma_role():
     cfg = Configs()

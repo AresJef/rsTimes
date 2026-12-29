@@ -9,6 +9,8 @@ import pytest
 from rstimes import Configs, Pddt, Pydt, parse_str
 from rstimes._native import _pldt_prepare_text
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 def _month(data, word):
     table = data["rules"]["tables"][4]

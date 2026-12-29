@@ -5,6 +5,7 @@ from datetime import date, datetime
 import hashlib
 from importlib.metadata import distribution, version
 import json
+import os
 from pathlib import Path
 import pickle
 import platform
@@ -15,9 +16,13 @@ from typing import TYPE_CHECKING
 if sys.version_info < (3, 13):
     raise SystemExit("wheel_smoke requires Python >= 3.13")
 
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from distribution_manifest import LICENSES
+    from check_typing import check_native
 finally:
     sys.path.pop(0)
 
@@ -29,7 +34,7 @@ def _check_licenses(installed_files: list[str]) -> None:
 
 
 def main() -> None:
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser()
     parser.add_argument("--require-macos-arm64-313", action="store_true")
@@ -82,10 +87,13 @@ def main() -> None:
             if contents != source.read_bytes():
                 raise AssertionError(relative)
             payload_sha256[relative.as_posix()] = hashlib.sha256(contents).hexdigest()
-    for filename in ("__init__.pyi", "delta.pyi", "parser.pyi", "pldt.pyi", "pydt.py",
-                     "pddt.py", "errors.py", "py.typed", "_localization_sources.json"):
+    for filename in ("__init__.pyi", "delta.pyi", "parser.pyi", "pldt.pyi", "pydt.py", "pydt.pyi", "_native.pyi",
+                     "pddt.py", "pddt.pyi", "errors.py", "py.typed", "_localization_sources.json"):
         if not (package / filename).is_file():
             raise AssertionError(filename)
+    if (package / "errors.pyi").exists():
+        raise AssertionError("errors.pyi")
+    check_native(package, native)
     distribution_files = distribution("rsTimes").files
     if distribution_files is None:
         raise AssertionError("Installed wheel is missing its file manifest")

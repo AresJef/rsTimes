@@ -11,7 +11,9 @@ use pyo3::PyTypeInfo;
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyDate, PyDateTime, PyDelta, PyDict, PyString, PyTuple, PyType};
+use pyo3::types::{
+    PyBool, PyDate, PyDateTime, PyDelta, PyDeltaAccess, PyDict, PyString, PyTuple, PyType,
+};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::OnceLock;
@@ -72,23 +74,29 @@ unsafe extern "C" fn allocate(
     kwargs: *mut ffi::PyObject,
 ) -> *mut ffi::PyObject {
     let py = unsafe { Python::assume_attached() };
-    if class != Delta::type_object_raw(py) {
-        return match ORIGINAL_NEW.get() {
-            Some(original) => unsafe { original(class, args, kwargs) },
-            None => {
-                crate::error_context::runtime("Delta allocator is missing").restore(py);
-                ptr::null_mut()
-            }
-        };
-    }
     let result = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: tp_new receives a validated Delta subtype, a live tuple and
+        // an optional dict. PyO3 initializes subclass storage via its own slot.
+        if class != Delta::type_object_raw(py) {
+            let original = ORIGINAL_NEW
+                .get()
+                .ok_or_else(|| crate::error_context::runtime("Delta allocator is missing"))?;
+            // SAFETY: forward the original tp_new arguments unchanged.
+            return Ok(unsafe { original(class, args, kwargs) });
+        }
         let args = unsafe { Borrowed::from_ptr(py, args).cast_unchecked::<PyTuple>() };
         let kwargs = if kwargs.is_null() {
             None
         } else {
             Some(unsafe { Borrowed::from_ptr(py, kwargs).cast_unchecked::<PyDict>() })
         };
-        unsafe { new_delta(py, Delta::construct(&args, kwargs.as_deref())?, class) }
+        unsafe {
+            new_delta(
+                py,
+                Delta::construct_tuple_dict(&args, kwargs.as_deref())?,
+                class,
+            )
+        }
     }));
     match result {
         Ok(Ok(value)) => value,
@@ -96,10 +104,75 @@ unsafe extern "C" fn allocate(
             error.restore(py);
             ptr::null_mut()
         }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while allocating Delta").restore(py);
+        Err(payload) => slot_panic(py, c"Rust panic while allocating Delta", payload),
+    }
+}
+
+// All state is immutable and already initialized by tp_new.
+unsafe extern "C" fn noop_init(
+    _: *mut ffi::PyObject,
+    _: *mut ffi::PyObject,
+    _: *mut ffi::PyObject,
+) -> std::ffi::c_int {
+    0
+}
+
+#[cfg(Py_3_14)]
+unsafe extern "C" fn vectorcall_construct(
+    callable: *mut ffi::PyObject,
+    args: *const *mut ffi::PyObject,
+    nargsf: usize,
+    kwnames: *mut ffi::PyObject,
+) -> *mut ffi::PyObject {
+    // SAFETY: CPython invokes this slot on an attached thread.
+    let py = unsafe { Python::assume_attached() };
+    let result = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
+        let class = Delta::type_object_raw(py);
+        let exact = callable == class.cast();
+        // SAFETY: PEP 590 supplies an optional immutable tuple and one live
+        // pointer per positional and named argument. Never read the offset cell.
+        let count = unsafe { ffi::PyVectorcall_NARGS(nargsf) } as usize;
+        let names = if kwnames.is_null() {
+            None
+        } else {
+            // SAFETY: non-null kwnames is a tuple retained by the caller.
+            Some(unsafe { Borrowed::from_ptr(py, kwnames).cast_unchecked::<PyTuple>() })
+        };
+        let owned = |index: usize| {
+            // SAFETY: only called for indices in the frame, hence never for
+            // null args. Promote each value before any numeric callback.
+            unsafe { Borrowed::from_ptr(py, *args.add(index)).to_owned() }
+        };
+        let positional = (0..count).map(owned);
+        let keywords = names
+            .iter()
+            .flat_map(|names| names.iter())
+            .enumerate()
+            .map(|(index, key)| (key, owned(count + index)));
+        if !exact {
+            let tuple = PyTuple::new(py, positional)?;
+            let dict = PyDict::new(py);
+            for (key, value) in keywords {
+                dict.set_item(key, value)?;
+            }
+            // SAFETY: type's immutable tp_call implements standard new/init
+            // dispatch without re-entering the callable's vectorcall slot.
+            let call = unsafe { ffi::PyType_Type.tp_call }
+                .ok_or_else(|| crate::error_context::runtime("missing type call slot"))?;
+            // SAFETY: the subtype and both argument containers remain live.
+            return Ok(unsafe { call(callable, tuple.as_ptr(), dict.as_ptr()) });
+        }
+        let value = Delta::construct_frame(py, count, positional, keywords)?;
+        // SAFETY: class is the retained, ready, exact Delta type.
+        unsafe { new_delta(py, value, class) }
+    }));
+    match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            error.restore(py);
             ptr::null_mut()
         }
+        Err(payload) => slot_panic(py, c"Rust panic while constructing Delta", payload),
     }
 }
 
@@ -120,9 +193,12 @@ unsafe extern "C" fn compare(
     let result = catch_unwind(AssertUnwindSafe(|| -> PyResult<_> {
         let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
         let other = unsafe { Borrowed::from_ptr(py, other) };
-        if matches!(operation, ffi::Py_EQ | ffi::Py_NE)
-            && let Ok(right) = other.cast::<Delta>()
-            && same_value_semantics(&receiver, &right, operation)?
+        if !matches!(operation, ffi::Py_EQ | ffi::Py_NE) {
+            return Ok(py.NotImplemented().into_ptr());
+        }
+        if let Ok(right) = other.cast::<Delta>()
+            && ((receiver.is_exact_instance_of::<Delta>() && right.is_exact_instance_of::<Delta>())
+                || same_value_semantics(&receiver, &right, operation)?)
         {
             let equal = receiver.get().native_eq(right.get());
             return Ok(PyBool::new(
@@ -149,10 +225,7 @@ unsafe extern "C" fn compare(
             error.restore(py);
             ptr::null_mut()
         }
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while comparing Delta").restore(py);
-            ptr::null_mut()
-        }
+        Err(payload) => slot_panic(py, c"Rust panic while comparing Delta", payload),
     }
 }
 
@@ -317,7 +390,7 @@ fn actual_mro<'py>(class: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyTuple>> 
 
 // Use the synchronized slot reader for mutable types on free-threaded builds.
 macro_rules! type_slot {
-    ($name:ident, $slot:ident, $field:ident, $signature:ty) => {
+    ($name:ident, $slot:ident, $field:ident $(.$nested:ident)?, $signature:ty) => {
         /// Read the named slot from a live ready type on an attached thread.
         ///
         /// # Safety
@@ -337,12 +410,18 @@ macro_rules! type_slot {
             #[cfg(not(Py_GIL_DISABLED))]
             // SAFETY: the caller retains the ready type and holds the GIL.
             unsafe {
-                (*kind).$field
+                (*kind).$field$(.as_ref()?.$nested)?
             }
         }
     };
 }
 
+type_slot!(
+    addition_slot,
+    Py_nb_add,
+    tp_as_number.nb_add,
+    ffi::binaryfunc
+);
 type_slot!(
     comparison_slot,
     Py_tp_richcompare,
@@ -576,15 +655,10 @@ unsafe fn direct(
         }
         .map(Bound::into_ptr)
     }));
-    let result = match outcome {
-        Ok(result) => result,
-        Err(_) => Err(crate::error_context::runtime(
-            "Rust panic while calling Delta arithmetic",
-        )),
-    };
-    match result {
-        Ok(value) => value,
-        Err(error) => {
+    match outcome {
+        Ok(Ok(value)) => value,
+        Err(payload) => slot_panic(py, c"Rust panic while applying Delta", payload),
+        Ok(Err(error)) => restore_slot_error(py, || {
             // METH_O keeps both arguments alive even when a callback mutates a container.
             let other = unsafe { Borrowed::from_ptr(py, other) };
             crate::error_context::argument(
@@ -601,8 +675,32 @@ unsafe fn direct(
             )
             .restore(py);
             ptr::null_mut()
-        }
+        }),
     }
+}
+
+/// Context helpers can re-enter Python and propagate a PyO3 panic during restore.
+#[cold]
+fn restore_slot_error(
+    py: Python<'_>,
+    restore: impl FnOnce() -> *mut ffi::PyObject,
+) -> *mut ffi::PyObject {
+    catch_unwind(AssertUnwindSafe(restore))
+        .unwrap_or_else(|payload| slot_panic(py, c"Rust panic while applying Delta", payload))
+}
+
+#[cold]
+fn slot_panic(
+    _py: Python<'_>,
+    message: &'static std::ffi::CStr,
+    payload: Box<dyn std::any::Any + Send>,
+) -> *mut ffi::PyObject {
+    // A payload destructor may itself panic at the FFI boundary.
+    std::mem::forget(payload);
+    // SAFETY: the slot caller is attached. Use a static C string and the
+    // builtin exception directly, without re-entering Python context helpers.
+    unsafe { ffi::PyErr_SetString(ffi::PyExc_RuntimeError, message.as_ptr()) };
+    ptr::null_mut()
 }
 
 macro_rules! callback {
@@ -636,10 +734,10 @@ const fn definition(
     }
 }
 const METHODS: [ffi::PyMethodDef; 4] = [
-    definition(c"__add__", add, c"Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.\n\nParameters\n----------\nother : date | datetime | Delta | timedelta | relativedelta | numpy.datetime64 | numpy.timedelta64\n    Positional-only right-hand operand. NumPy arrays are not supported;\n    unsupported types return NotImplemented.\n\nReturns\n-------\nDelta | date | datetime | NotImplemented\n    - A new base Delta when adding Delta, timedelta, relativedelta, or\n      numpy.timedelta64.\n    - The input's concrete type when adding Python date, datetime, Pydt,\n      or pandas Timestamp.\n    - A naive standard-library datetime when adding numpy.datetime64.\n    - NotImplemented for unsupported operand types.\n\nRaises\n------\nTypeError\n    other uses an unsupported NumPy datetime64 or timedelta64 unit\n    (ps, fs, or as).\nValueError\n    other is NaT, a relativedelta sets weekday or nonzero leapdays, or\n    the adjusted date is invalid or outside the target type's year\n    range (such as year 10000 on date/datetime).\nOverflowError\n    Numeric conversion or internal 64-bit arithmetic overflows.\nException\n    Errors from third-party conversions or custom constructors propagate\n    unchanged.\n\nNotes\n-----\nWhen adding to a date or datetime, Delta replaces absolute fields first,\nadds relative amounts second, and adjusts weekday last. Standard\ndatetime results preserve tzinfo and fold and round sub-microsecond\ntotals once to microseconds (ties to even); Pydt results resolve\nregional local time via Pydt rules (preferring the original offset on\nrepeated times, setting fold=0 when unambiguous, and choosing an\nexisting local time across DST gaps); pandas Timestamp retains\nnanoseconds unless an absolute millisecond or microsecond setting\nreplaces the fractional second. When combining two Deltas, relative\namounts add and right-hand absolute fields take precedence over\nleft-hand settings on the same field."),
-    definition(c"__radd__", radd, c"Apply reflected addition (other + self) to a date, duration, or NumPy scalar.\n\nFollows the same date, tzinfo/fold, and duration rules as __add__. In\nan expression other + self, NumPy converts coarse datetime64 units\n(Y, M, W, D) to datetime.date (returning datetime.date) and raises\nTypeError for Y/M timedelta64 before reflected dispatch; calling\nself.__radd__(other) directly returns a naive datetime or Delta,\nrespectively. Direct reflected calls with another Delta return\nNotImplemented.\n\nParameters\n----------\nother : date | datetime | timedelta | relativedelta | numpy.datetime64 | numpy.timedelta64\n    Positional-only left-hand operand. NumPy arrays are not supported;\n    unsupported types return NotImplemented.\n\nReturns\n-------\nDelta | date | datetime | NotImplemented\n    Adjusted date/datetime with the input's concrete type, a new base\n    Delta for duration operands, a naive datetime for direct\n    numpy.datetime64 calls, or NotImplemented.\n\nRaises\n------\nTypeError\n    other uses an unsupported NumPy datetime64 or timedelta64 unit\n    (ps, fs, or as), or NumPy rejects Y/M timedelta64 on the left of +.\nValueError\n    other is NaT, a relativedelta sets weekday or nonzero leapdays, or\n    the adjusted date is invalid or outside the target type's year\n    range (such as year 10000 on date/datetime).\nOverflowError\n    Numeric conversion or internal 64-bit arithmetic overflows.\nException\n    Errors from third-party conversions or custom constructors propagate\n    unchanged."),
-    definition(c"__sub__", sub, c"Subtract another duration from this Delta, returning a new base Delta.\n\nSubtracts the right-hand relative amounts from self. Direct calls with\ndates, datetimes, or other unsupported operands return NotImplemented\n(so delta - date raises TypeError; use date - delta instead).\n\nParameters\n----------\nother : timedelta | Delta | relativedelta | numpy.timedelta64\n    Positional-only duration or relative adjustment to subtract. Dates\n    and unsupported types return NotImplemented.\n\nReturns\n-------\nDelta | NotImplemented\n    A new base Delta with subtracted relative amounts and merged\n    absolute fields, or NotImplemented for unsupported operands.\n\nRaises\n------\nTypeError\n    other uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or\n    the - expression fails after NotImplemented.\nValueError\n    other is NaT, or a relativedelta sets weekday or nonzero leapdays.\nOverflowError\n    Subtraction or normalization exceeds the supported 64-bit range.\nException\n    Errors from third-party conversions or custom callbacks propagate\n    unchanged."),
-    definition(c"__rsub__", rsub, c"Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).\n\nFor dates and datetimes, replaces absolute fields first, subtracts\nrelative amounts second, and adjusts weekday last (standard datetime\npreserves tzinfo and fold; Pydt resolves regional local time via Pydt\nrules). In an expression other - self, NumPy converts coarse datetime64\nunits (Y, M, W, D) to datetime.date (returning datetime.date) and\nraises TypeError for Y/M timedelta64 before reflected dispatch; calling\nself.__rsub__(other) directly returns a naive datetime or Delta,\nrespectively. Direct reflected calls with another Delta return\nNotImplemented.\n\nParameters\n----------\nother : date | datetime | timedelta | relativedelta | numpy.datetime64 | numpy.timedelta64\n    Positional-only left-hand operand. NumPy arrays are not supported;\n    unsupported types return NotImplemented.\n\nReturns\n-------\nDelta | date | datetime | NotImplemented\n    Adjusted date/datetime with the input's concrete type, a new base\n    Delta for duration operands, a naive datetime for direct\n    numpy.datetime64 calls, or NotImplemented.\n\nRaises\n------\nTypeError\n    other uses an unsupported NumPy datetime64 or timedelta64 unit\n    (ps, fs, or as), or NumPy rejects Y/M timedelta64 on the left of -.\nValueError\n    other is NaT, a relativedelta sets weekday or nonzero leapdays, or\n    the adjusted date is invalid or outside the target type's year\n    range (such as year 10000 on date/datetime).\nOverflowError\n    Negation, subtraction, or internal 64-bit arithmetic overflows.\nException\n    Errors from third-party conversions or custom constructors propagate\n    unchanged."),
+    definition(c"__add__", add, c"Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration."),
+    definition(c"__radd__", radd, c"Apply reflected addition (other + self) to a date, duration, or NumPy scalar."),
+    definition(c"__sub__", sub, c"Subtract another duration from this Delta, returning a new base Delta."),
+    definition(c"__rsub__", rsub, c"Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self)."),
 ];
 
 /// Return the immutable value hash through CPython's numeric slot.
@@ -647,9 +745,35 @@ const METHODS: [ffi::PyMethodDef; 4] = [
 /// # Safety
 /// CPython supplies a live Delta subtype on an attached thread.
 unsafe extern "C" fn hash(receiver: *mut ffi::PyObject) -> ffi::Py_hash_t {
+    // SAFETY: CPython enters the slot on an attached thread and holds the
+    // receiver alive. A non-null receiver has Delta storage, including subtypes.
     let py = unsafe { Python::assume_attached() };
-    let receiver = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
-    receiver.get().__hash__()
+    // SAFETY: the slot contract above covers this borrow and unchecked cast.
+    let delta =
+        unsafe { Borrowed::from_ptr_or_opt(py, receiver).map(|obj| obj.cast_unchecked::<Delta>()) };
+    if let Some(value) = delta {
+        let cached = value.get().cached_hash();
+        if cached != -1 {
+            return cached;
+        }
+    }
+    hash_slow(py, delta)
+}
+
+#[cold]
+#[inline(never)]
+fn hash_slow(py: Python<'_>, delta: Option<Borrowed<'_, '_, Delta>>) -> ffi::Py_hash_t {
+    catch_unwind(AssertUnwindSafe(|| match delta {
+        Some(value) => value.get().__hash__(),
+        None => {
+            crate::error_context::runtime("Null Delta hash receiver").restore(py);
+            -1
+        }
+    }))
+    .unwrap_or_else(|payload| {
+        slot_panic(py, c"Rust panic while hashing Delta", payload);
+        -1
+    })
 }
 
 /// Restore the original failure with its true public arithmetic direction.
@@ -702,94 +826,102 @@ unsafe fn binary<const SUBTRACT: bool>(
         let left = unsafe { Borrowed::from_ptr(py, left) };
         let right = unsafe { Borrowed::from_ptr(py, right) };
         let class = Delta::type_object_raw(py);
-        if let Some(datetime_api) = unsafe { ffi::PyDateTimeAPI().as_ref() } {
-            // Exact builtin dates need no repeated membership tests. Left-hand
-            // Delta subtraction still takes the original unsupported-date path.
-            let left_type = unsafe { ffi::Py_TYPE(left.as_ptr()) };
-            let right_type = unsafe { ffi::Py_TYPE(right.as_ptr()) };
-            let date_class = datetime_api.DateType;
-            let datetime_class = datetime_api.DateTimeType;
-            let pair = if right_type == class {
-                Some((&right, &left, left_type, if SUBTRACT { -1 } else { 1 }))
-            } else if left_type == class && !SUBTRACT {
-                Some((&left, &right, right_type, 1))
-            } else {
-                None
-            };
-            if let Some((delta, other, actual, sign)) = pair {
-                let delta = unsafe { delta.cast_unchecked::<Delta>() };
-                // Empty Delta returns a checked date subtype unchanged. This
-                // includes Pydt, and avoids unrelated foreign-type dispatch.
-                // Python's left-hand operation has already had its normal turn;
-                // subclass constructors are not called by this identity result.
-                if !delta.get().__bool__()
-                    && (actual == datetime_class
-                        || actual == date_class
-                        || unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), date_class) } != 0)
-                {
-                    if actual != datetime_class
-                        && actual != date_class
-                        && unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } == 1
-                    {
-                        crate::interop::reject_nat(other, "Delta date arithmetic", "other")?;
-                    }
-                    // SAFETY: other is a live date/datetime subtype under the GIL;
-                    // the numeric slot must return an owned reference.
-                    return Ok(unsafe { ffi::Py_NewRef(other.as_ptr()) });
-                }
-                let result = if actual == datetime_class {
-                    let datetime = unsafe { other.cast_unchecked::<PyDateTime>() };
-                    // Exact builtin values have no foreign carrier or nanosecond tail.
-                    // Retain the no-change shortcut and reuse the batch's proven kernel.
-                    if delta.get().preserves_datetime_clock(&datetime) {
-                        return Ok(unsafe { ffi::Py_NewRef(other.as_ptr()) });
-                    }
-                    crate::interop::apply_builtin_datetime_fields(
-                        &delta.get().native_value(),
-                        false,
-                        other,
-                        &datetime,
-                        sign,
-                    )?
-                } else if actual == date_class {
-                    let date = unsafe { other.cast_unchecked::<PyDate>() };
-                    crate::interop::apply_date_only(delta.get(), other, &date, sign)?
-                } else {
-                    None
-                };
-                if let Some(result) = result {
-                    return Ok(result.into_ptr());
-                }
+        let left_type = left.get_type_ptr();
+        let right_type = right.get_type_ptr();
+        if left_type == class && right_type == class {
+            // SAFETY: both operands have exact Delta storage and the ready
+            // class stays live through allocation in this numeric callback.
+            unsafe {
+                let lhs = left.cast_unchecked::<Delta>();
+                let rhs = right.cast_unchecked::<Delta>();
+                return new_delta(py, lhs.get().combine(rhs.get(), SUBTRACT)?, class);
             }
-            let duration_class = datetime_api.DeltaType;
-            let duration_pair = if left_type == class
-                && unsafe { ffi::PyObject_TypeCheck(right.as_ptr(), duration_class) != 0 }
-            {
-                Some((&left, &right, false))
-            } else if right_type == class
-                && unsafe { ffi::PyObject_TypeCheck(left.as_ptr(), duration_class) != 0 }
-            {
-                Some((&right, &left, SUBTRACT))
+        }
+        // SAFETY: an initialized datetime API lives for the interpreter lifetime.
+        if let Some(datetime_api) = unsafe { ffi::PyDateTimeAPI().as_ref() } {
+            // Resolve operand orientation once. A left Delta may subtract
+            // durations but not dates. Only reflected subtraction reverses
+            // the duration merge.
+            let (delta, other, actual, reverse) = if right_type == class {
+                (right, left, left_type, SUBTRACT)
+            } else if left_type == class {
+                (left, right, right_type, false)
             } else {
-                None
+                // SAFETY: neither operand is exact. Keep subtype dispatch.
+                return unsafe { binary_foreign::<SUBTRACT>(py, left, right, class) };
             };
-            if let Some((delta, duration, reverse)) = duration_pair {
-                let delta = unsafe { delta.cast_unchecked::<Delta>() };
-                let duration = unsafe { duration.cast_unchecked::<PyDelta>() };
-                return unsafe {
-                    duration_result::<SUBTRACT>(py, delta.get(), &duration, class, reverse)
-                };
+            // SAFETY: the orientation check proves exact Delta storage.
+            let delta = unsafe { delta.cast_unchecked::<Delta>() };
+            let accepts_date = !SUBTRACT || reverse;
+            let sign = if SUBTRACT { -1 } else { 1 };
+            if accepts_date && actual == datetime_api.DateTimeType {
+                // SAFETY: the actual class is the SDK's exact datetime.
+                let datetime = unsafe { other.cast_unchecked::<PyDateTime>() };
+                let fields = delta.get().native_value();
+                return crate::interop::apply_builtin_datetime_fields(
+                    datetime_api,
+                    &fields,
+                    &datetime,
+                    sign,
+                )
+                .map(Bound::into_ptr);
+            } else if accepts_date && actual == datetime_api.DateType {
+                // SAFETY: the actual class is the SDK's exact date.
+                let date = unsafe { other.cast_unchecked::<PyDate>() };
+                return crate::interop::apply_builtin_date_fields(
+                    datetime_api,
+                    &delta.get().native_value(),
+                    &date,
+                    sign,
+                )
+                .map(Bound::into_ptr);
+            } else if actual == datetime_api.DeltaType {
+                // SAFETY: exact timedelta needs no subtype precision probe.
+                let duration = unsafe { other.cast_unchecked::<PyDelta>() };
+                let result = delta.get().with_duration_parts(
+                    i64::from(duration.get_days()),
+                    i64::from(duration.get_seconds()),
+                    i64::from(duration.get_microseconds()),
+                    SUBTRACT,
+                    reverse,
+                )?;
+                // SAFETY: class is the ready exact Delta type.
+                return unsafe { new_delta(py, result, class) };
+            } else {
+                if accepts_date && !delta.get().__bool__()
+                    // SAFETY: the live operand and SDK date type are retained.
+                    && unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), datetime_api.DateType) } != 0
+                {
+                    // SAFETY: the ancestry check proves a date payload.
+                    if unsafe { ffi::PyDateTime_GET_YEAR(other.as_ptr()) } == 1 {
+                        crate::interop::reject_nat(&other, "Delta date arithmetic", "other")?;
+                    }
+                    return Ok(other.to_owned().into_ptr());
+                }
+                // SAFETY: subtype durations retain their native precision adapter.
+                if unsafe { ffi::PyObject_TypeCheck(other.as_ptr(), datetime_api.DeltaType) } != 0 {
+                    // SAFETY: real timedelta ancestry and exact Delta were proved above.
+                    return unsafe {
+                        duration_result::<SUBTRACT>(
+                            py,
+                            delta.get(),
+                            &other.cast_unchecked::<PyDelta>(),
+                            class,
+                            reverse,
+                        )
+                    };
+                }
             }
         }
         unsafe { binary_foreign::<SUBTRACT>(py, left, right, class) }
     }));
     match outcome {
         Ok(Ok(value)) => value,
-        Ok(Err(error)) => unsafe { restore_binary_error::<SUBTRACT>(py, error, left, right) },
-        Err(_) => {
-            crate::error_context::runtime("Rust panic while applying Delta").restore(py);
-            ptr::null_mut()
-        }
+        Ok(Err(error)) => restore_slot_error(py, || {
+            // SAFETY: CPython retains both operands through this synchronous restore.
+            unsafe { restore_binary_error::<SUBTRACT>(py, error, left, right) }
+        }),
+        Err(payload) => slot_panic(py, c"Rust panic while applying Delta", payload),
     }
 }
 /// Combine a genuine timedelta, retaining any pandas nanosecond remainder.
@@ -830,8 +962,7 @@ unsafe fn binary_foreign<'py, const SUBTRACT: bool>(
     // The exact-type cache qualifies public layout; real subclasses retain the
     // existing reflected protocol below. Both orientations share the ns model.
     if unsafe { ffi::Py_TYPE(left.as_ptr()) } == class
-        && let Some(types) = crate::numpy_scalar::ExactTypes::cached(py)
-        && let Some(source) = types.delta_scalar(&right, !SUBTRACT)?
+        && let Some(source) = crate::numpy_scalar::exact_delta_scalar(&right, !SUBTRACT)?
     {
         let delta = unsafe { left.cast_unchecked::<Delta>() };
         return delta
@@ -906,6 +1037,35 @@ unsafe fn binary_foreign<'py, const SUBTRACT: bool>(
     }?;
     Ok(result.into_ptr())
 }
+/// PyO3's methods retain error context. The slots allocate the base result
+/// directly, just like binary arithmetic, even for an inherited unary method.
+unsafe extern "C" fn unary<const ABSOLUTE: bool>(
+    receiver: *mut ffi::PyObject,
+) -> *mut ffi::PyObject {
+    // SAFETY: CPython enters the numeric slot while attached.
+    let py = unsafe { Python::assume_attached() };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the unary slot belongs to Delta. Its live receiver is a
+        // Delta or subtype, including when called by a wrapper descriptor.
+        let value = unsafe { Borrowed::from_ptr(py, receiver).cast_unchecked::<Delta>() };
+        let result = if ABSOLUTE {
+            Delta::__abs__(&value)?
+        } else {
+            Delta::__neg__(&value)?
+        };
+        // SAFETY: each operation returns an exact Delta, never a subtype.
+        unsafe { new_delta(py, result, Delta::type_object_raw(py)) }
+    }));
+    match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            error.restore(py);
+            ptr::null_mut()
+        }
+        Err(payload) => slot_panic(py, c"Rust panic in unary Delta arithmetic", payload),
+    }
+}
+
 /// Delegate the numeric addition slot to the checked binary dispatcher.
 ///
 /// # Safety
@@ -976,6 +1136,8 @@ fn delta_items(
     let mut slots = generated.slots.to_vec();
     for slot in &mut slots {
         slot.pfunc = match slot.slot {
+            ffi::Py_nb_negative => unary::<false> as ffi::unaryfunc as _,
+            ffi::Py_nb_absolute => unary::<true> as ffi::unaryfunc as _,
             ffi::Py_tp_hash => hash as ffi::hashfunc as _,
             ffi::Py_tp_richcompare => compare as ffi::richcmpfunc as _,
             ffi::Py_tp_new => {
@@ -987,10 +1149,15 @@ fn delta_items(
                 let _ = ORIGINAL_NEW.set(original);
                 allocate as ffi::newfunc as _
             }
-            // Keep PyO3's no-op __init__ for both direct and implicit calls.
+            ffi::Py_tp_init => noop_init as ffi::initproc as _,
             _ => continue,
         };
     }
+    #[cfg(Py_3_14)]
+    slots.push(ffi::PyType_Slot {
+        slot: ffi::Py_tp_vectorcall,
+        pfunc: vectorcall_construct as ffi::vectorcallfunc as _,
+    });
     // The four direct Rust methods intentionally live outside #[pymethods],
     // so these two numeric slots are additions, not generated replacements.
     slots.push(ffi::PyType_Slot {
@@ -1017,7 +1184,24 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
     // SAFETY: the owned ready class is retained for the read-only slot checks.
     let frozen =
         unsafe { ffi::PyType_GetFlags(class.as_type_ptr()) & ffi::Py_TPFLAGS_IMMUTABLETYPE != 0 };
-    if !frozen || ORIGINAL_NEW.get().is_none() || !uses_native_new(&class) {
+    // SAFETY: read only the live frozen class, never patch its slots.
+    let add = unsafe { addition_slot(class.as_type_ptr()) };
+    // SAFETY: class is a ready type retained across the query.
+    let init = unsafe { ffi::PyType_GetSlot(class.as_type_ptr(), ffi::Py_tp_init) };
+    // SAFETY: class owns the callable throughout this query.
+    let vector = unsafe { ffi::PyVectorcall_Function(class.as_ptr()) };
+    #[cfg(Py_3_14)]
+    let vector_ok =
+        vector.is_some_and(|call| call as *const () == vectorcall_construct as *const ());
+    #[cfg(not(Py_3_14))]
+    let vector_ok = vector.is_none();
+    if !add.is_some_and(|slot| slot as *const () == number_add as *const ())
+        || !vector_ok
+        || init != noop_init as ffi::initproc as _
+        || !frozen
+        || ORIGINAL_NEW.get().is_none()
+        || !uses_native_new(&class)
+    {
         return Err(crate::error_context::runtime(
             "Delta type registration is incomplete",
         ));
@@ -1031,21 +1215,46 @@ mod tests {
     use pyo3::impl_::pyclass::PyClassImpl;
 
     #[test]
+    fn panic_during_slot_error_restoration_returns_a_python_failure() {
+        Python::initialize();
+        Python::attach(|py| {
+            let result = restore_slot_error(py, || panic!("restore failed"));
+            assert!(result.is_null());
+            let error = PyErr::take(py).expect("slot must set an exception");
+            assert!(error.is_instance_of::<pyo3::exceptions::PyRuntimeError>(py));
+        });
+    }
+
+    #[test]
     fn delta_has_direct_methods_and_numeric_slots_before_type_creation() {
         // Inspect exactly what PyO3 passes to its type builder, without importing
         // the module or running install. A post-freeze patch cannot satisfy this.
         const { assert!(Delta::IS_IMMUTABLE_TYPE) };
         let slots: Vec<_> = Delta::items_iter().flat_map(|items| items.slots).collect();
+        #[cfg(not(Py_3_14))]
+        assert!(!slots.iter().any(|slot| slot.slot == 82));
         for (id, callback) in [
+            (
+                ffi::Py_tp_init,
+                noop_init as ffi::initproc as *mut std::ffi::c_void,
+            ),
+            #[cfg(Py_3_14)]
+            (
+                ffi::Py_tp_vectorcall,
+                vectorcall_construct as ffi::vectorcallfunc as _,
+            ),
             (
                 ffi::Py_nb_add,
                 number_add as ffi::binaryfunc as *mut std::ffi::c_void,
             ),
             (ffi::Py_nb_subtract, number_sub as ffi::binaryfunc as _),
+            (ffi::Py_nb_negative, unary::<false> as ffi::unaryfunc as _),
+            (ffi::Py_nb_absolute, unary::<true> as ffi::unaryfunc as _),
             (ffi::Py_tp_hash, hash as ffi::hashfunc as _),
             (ffi::Py_tp_richcompare, compare as ffi::richcmpfunc as _),
             (ffi::Py_tp_new, allocate as ffi::newfunc as _),
         ] {
+            assert_eq!(slots.iter().filter(|s| s.slot == id).count(), 1);
             assert!(
                 slots.iter().any(|s| s.slot == id && s.pfunc == callback),
                 "missing Delta slot {id}"

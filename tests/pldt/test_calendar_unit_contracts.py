@@ -1,12 +1,16 @@
 """DCR06: nine calendar factories require a real unit; omission still means us."""
+import ast
 from datetime import date
 import inspect
+from pathlib import Path
 
 import polars as pl
 import pytest
 
 from rstimes import Pldt
 from rstimes.pldt import _ExprNamespace, _SeriesNamespace
+
+pytestmark = pytest.mark.polars
 
 
 OMITTED = object()
@@ -52,7 +56,13 @@ def test_calendar_annotation_and_docstring_agree_with_none_rejection(owner, meth
     function = getattr(owner, method)
     parameter = inspect.signature(function).parameters["unit"]
     assert parameter.default == "us" and "None" not in str(parameter.annotation)
-    assert "Explicit None is not accepted" in inspect.getdoc(function)
+    stub = Path(inspect.getfile(Pldt)).with_suffix(".pyi")
+    module = ast.parse(stub.read_text(encoding="utf-8"))
+    cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == owner.__name__)
+    declaration = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == method)
+    doc = ast.get_docstring(declaration)
+    assert doc and "Explicit None is not accepted" in doc
+    assert function.__doc__ == doc.splitlines()[0]
 
 
 def test_constructor_none_keeps_its_distinct_initial_selection_role():

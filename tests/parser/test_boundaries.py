@@ -1,15 +1,15 @@
 """Observed public boundary differences and native default-date reads."""
 from datetime import datetime
-import importlib.util
-from pathlib import Path
 import pytest
 from cytimes.parser import parse as original_parse
 from rstimes.parser import parse_str as parse
-from approved_behavior import outcomes_equal
+from rstimes_test_support.parser_oracle import load_cases, outcomes_equal
 
-spec=importlib.util.spec_from_file_location("_boundary_cases",Path(__file__).with_name("cases.py"))
-cases=importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cases)
+pytestmark = pytest.mark.oracle
+
+
+cases = load_cases()
+
 
 class FailBool:
     def __bool__(self):
@@ -99,6 +99,3 @@ def test_base_configuration_type_is_immutable():
     for cls in (OriginalConfigs, Configs):
         with pytest.raises(TypeError, match="immutable type"):
             cls.add_month = cls.add_month
-
-
-

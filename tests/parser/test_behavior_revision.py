@@ -8,6 +8,8 @@ import pytest
 from rstimes import Configs, parse_str as parse
 from rstimes.errors import ParseError
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("isoformat", [True, False])
 @pytest.mark.parametrize("offset", ["+08:00", "-05:30"])
@@ -41,11 +43,12 @@ def test_strict_follows_isoformat_and_defaults_to_false():
 ])
 @pytest.mark.parametrize("isoformat", [False, True])
 def test_explicit_invalid_fields_clamp_or_raise(text, expected, field, isoformat):
+    error = OverflowError if field == "year" else ParseError
     if expected is None:
-        with pytest.raises(ValueError, match=field): parse(text, isoformat=isoformat)
+        with pytest.raises(error, match=field): parse(text, isoformat=isoformat)
     else:
         assert parse(text, isoformat=isoformat) == expected
-    with pytest.raises(ValueError, match=field):
+    with pytest.raises(error, match=field):
         parse(text, isoformat=isoformat, strict=True)
 
 

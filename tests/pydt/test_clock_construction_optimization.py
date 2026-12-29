@@ -4,6 +4,9 @@ from zoneinfo import ZoneInfo
 import pytest
 from rstimes import Pydt
 
+pytestmark = pytest.mark.core
+
+
 @pytest.mark.parametrize('ymd,expected',[
     ((1969,12,30),(1969,12,30)),
     ((1969,12,31),(1970,1,1)),
@@ -18,6 +21,7 @@ def test_clock_duration_borrows_or_carries_real_days(microseconds):
     start = Pydt(2024,1,1)
     assert start + timedelta(microseconds=microseconds) == datetime(2024,1,1) + timedelta(microseconds=microseconds)
 
+@pytest.mark.pandas
 def test_native_combine_keeps_source_pytz_name_resolution():
     import pytz
     result = Pydt.combine(date(2024, 5, 7), time(12, 30, tzinfo=pytz.timezone('America/New_York')))

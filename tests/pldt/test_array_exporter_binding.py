@@ -1,9 +1,10 @@
-"""RV02: real once-bound exporters determine NumPy post-cast protection."""
+"""real once-bound exporters determine NumPy post-cast protection."""
 import numpy as np
 import polars as pl
 import pytest
-
 from rstimes import Pldt
+
+pytestmark = pytest.mark.polars
 
 
 class ForwardingLookup(Pldt):

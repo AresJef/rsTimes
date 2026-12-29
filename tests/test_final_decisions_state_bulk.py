@@ -2,14 +2,15 @@
 
 import copy
 import pickle
-import subprocess
-import sys
 import threading
 from datetime import datetime
 
 import pytest
 
 from rstimes import Delta, Pydt
+from rstimes_test_support.subproc import run_isolated_python
+
+pytestmark = pytest.mark.core
 
 
 class SavedDelta(Delta):
@@ -101,6 +102,8 @@ def test_restore_snapshots_both_dictionaries_before_target_lookup(base):
     assert hasattr(value, "old") is (base is Pydt)
 
 
+@pytest.mark.pandas
+@pytest.mark.polars
 @pytest.mark.parametrize("operation", ["clear", "replace", "delete", "insert", "append"])
 def test_first_bulk_item_survives_numpy_type_preparation_callback(operation):
     code = r'''
@@ -133,7 +136,5 @@ expected = {"clear": [2024], "replace": [2024, 2025], "delete": [2024],
 assert not armed, "first preparation was not exercised"
 assert result == [datetime(y, 1, 2) for y in expected], (result, expected)
 '''
-    result = subprocess.run([sys.executable, "-c", code, operation], capture_output=True,
-                            text=True, timeout=10)
+    result = run_isolated_python("-c", code, operation, timeout=10)
     assert result.returncode == 0, result.stdout + result.stderr
-

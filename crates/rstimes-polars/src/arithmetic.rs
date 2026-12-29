@@ -24,15 +24,18 @@ pub struct Data {
     pub domain: Option<bool>,
     /// Prepared coordinates or operands in positional order.
     pub values: Vec<Value>,
+    /// Owned physical snapshot for ordinary temporal Series.
+    pub physical: Option<Physical>,
 }
-/// Identify the native temporal operand role.
-pub fn kind(value: &Value) -> u8 {
-    match value {
-        Value::Delta(_) => op::OPERAND_DELTA,
-        Value::Span(_) => op::OPERAND_SPAN,
-        Value::Date(_, _) => op::OPERAND_DATE,
-        Value::Missing(kind) => *kind,
-    }
+
+/// Keep the operand compact across the eager preparation boundary.
+pub enum Physical {
+    /// Logical length of a storage-free missing column.
+    Null(usize),
+    /// Day coordinates.
+    Days(Int32Chunked),
+    /// Datetime or duration ticks with their native resolution.
+    Ticks(Int64Chunked, Unit),
 }
 fn selected(unit: &str) -> Result<Unit, Failure> {
     match unit {
@@ -71,53 +74,41 @@ pub fn column_values(source: &Series) -> Result<Data, Failure> {
             ));
         }
     };
-    let mut values = Vec::with_capacity(source.len());
-    match source.dtype() {
-        DataType::Date => {
-            for value in source
-                .date()
-                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
-                .physical()
-                .iter()
-            {
-                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
-                    Value::Date(i128::from(v) * DAY, false)
-                }))
-            }
-        }
-        DataType::Datetime(_, _) => {
-            for value in source
-                .datetime()
-                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
-                .physical()
-                .iter()
-            {
-                values.push(value.map_or(Value::Missing(op::OPERAND_DATE), |v| {
-                    Value::Date(i128::from(v) * unit.nanos(), domain == Some(true))
-                }))
-            }
-        }
-        DataType::Duration(_) => {
-            for value in duration_ticks(source)?.iter() {
-                values.push(value.map_or(Value::Missing(op::OPERAND_SPAN), |v| {
-                    Value::Span(i128::from(v) * unit.nanos())
-                }))
-            }
-        }
-        _ => {
-            return Err(Failure::new(
-                Kind::Runtime,
-                "validated temporal column dtype was lost",
-            ));
+    // Freeze externally backed values before Python can re-enter. Preserve
+    // independent validity without expanding each tick to a TemporalOperand.
+    fn snapshot<T: PolarsNumericType>(values: &ChunkedArray<T>) -> ChunkedArray<T> {
+        if values.null_count() == 0 {
+            values.apply_values(std::convert::identity)
+        } else {
+            ChunkedArray::from_iter_options(values.name().clone(), values.iter())
         }
     }
+    let physical = match source.dtype() {
+        DataType::Date => Physical::Days(snapshot(
+            source
+                .date()
+                .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
+                .physical(),
+        )),
+        DataType::Datetime(..) => Physical::Ticks(
+            snapshot(
+                source
+                    .datetime()
+                    .map_err(|e| Failure::new(Kind::Type, e.to_string()))?
+                    .physical(),
+            ),
+            unit,
+        ),
+        _ => Physical::Ticks(snapshot(duration_ticks(source)?), unit),
+    };
     Ok(Data {
         version: crate::wire::VERSION,
         kind,
         unit: unit.name().into(),
         scalar: false,
         domain,
-        values,
+        physical: Some(physical),
+        values: Vec::new(),
     })
 }
 /// Read resolution and timezone metadata from a temporal dtype.
@@ -280,6 +271,46 @@ pub fn calculate(
     return_only: bool,
 ) -> Result<Series, Failure> {
     let (unit, dtype) = result_meta(source.dtype(), data, subtract, return_only)?;
+    if let Some(physical) = &data.physical {
+        // Both iterators advance by logical row, regardless of chunk boundaries.
+        let pair = |dense: bool, other: &mut dyn Iterator<Item = Option<i128>>| {
+            arithmetic_zone(source)?;
+            calculate_rows(source, unit, dtype.clone(), dense, |_, left| {
+                let right = other
+                    .next()
+                    .ok_or_else(|| Failure::new(Kind::Runtime, "missing arithmetic row"))?;
+                if return_only {
+                    return Ok(right);
+                }
+                Ok(left
+                    .zip(right)
+                    .map(|(left, right)| if subtract { left - right } else { left + right }))
+            })
+        };
+        return match physical {
+            Physical::Null(len) => {
+                delta_shape(source, *len)?;
+                arithmetic_zone(source)?;
+                Ok(Series::full_null(source.name().clone(), *len, &dtype))
+            }
+            Physical::Days(days) => {
+                delta_shape(source, days.len())?;
+                pair(
+                    days.null_count() == 0,
+                    &mut days.iter().map(|v| v.map(|day| i128::from(day) * DAY)),
+                )
+            }
+            Physical::Ticks(ticks, resolution) => {
+                delta_shape(source, ticks.len())?;
+                pair(
+                    ticks.null_count() == 0,
+                    &mut ticks
+                        .iter()
+                        .map(|v| v.map(|tick| i128::from(tick) * resolution.nanos())),
+                )
+            }
+        };
+    }
     if !data.scalar && data.values.len() != source.len() {
         return Err(operand_length_error());
     }
@@ -302,7 +333,7 @@ pub fn calculate(
         }
         return finish(source, output, dtype);
     }
-    calculate_rows(source, unit, dtype, |row, tick| {
+    calculate_rows(source, unit, dtype, false, |row, tick| {
         arithmetic_at(tick, &values[row], zone.as_ref(), subtract)
     })
 }
@@ -318,13 +349,9 @@ fn scalar_rows(
     let sign = if subtract { -1 } else { 1 };
     let offset = zone.as_ref().map_or(Some(0), Zone::fixed_seconds);
     if let (Value::Delta(fields), Some(seconds)) = (value, offset)
-        && let Some(hours) = rstimes_core::calendar::batch_hours(fields).or_else(|| {
-            // A relative month/year with no clock is also an integral hour shift.
-            (fields.clock_ns() == 0
-                && (fields.months() != 0 || fields.years != 0)
-                && !fields.absolute().replaces_clock())
-            .then_some(0)
-        })
+        && let Some(hours) = rstimes_core::calendar::PreparedDelta::new(*fields, sign)
+            .map_err(|message| Failure::new(Kind::Runtime, message))?
+            .whole_hours()
     {
         return tick_rows(source, dtype, |tick, row| {
             crate::civil::apply_fixed_hours_tick(
@@ -357,9 +384,13 @@ fn scalar_rows(
             })
         });
     }
-    calculate_rows(source, unit, dtype, |_, tick| {
-        arithmetic_at(tick, value, zone.as_ref(), subtract)
-    })
+    calculate_rows(
+        source,
+        unit,
+        dtype,
+        !matches!(value, Value::Missing(_)),
+        |_, tick| arithmetic_at(tick, value, zone.as_ref(), subtract),
+    )
 }
 
 fn tick_rows(
@@ -367,7 +398,11 @@ fn tick_rows(
     dtype: DataType,
     mut apply: impl FnMut(i64, usize) -> Result<i64, Failure>,
 ) -> Result<Series, Failure> {
-    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    let mut output = super::finish::NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        source.null_count() == 0,
+    );
     super::input::visit_ticks(source, |row, tick| {
         output.append_option(
             tick.map(|v| apply(v, row))
@@ -419,9 +454,14 @@ fn calculate_rows(
     source: &Series,
     unit: Unit,
     dtype: DataType,
+    right_dense: bool,
     mut calculate: impl FnMut(usize, Option<i128>) -> Result<Option<i128>, Failure>,
 ) -> Result<Series, Failure> {
-    let mut output = PrimitiveChunkedBuilder::<Int64Type>::new(source.name().clone(), source.len());
+    let mut output = super::finish::NumericOutput::<Int64Type>::new(
+        source.name().clone(),
+        source.len(),
+        right_dense && source.null_count() == 0,
+    );
     super::input::visit_nanos(source, |row, value| {
         let tick = calculate(row, value)
             .and_then(|nanos| nanos.map(|v| project(v, unit, row)).transpose())
@@ -531,7 +571,7 @@ fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Seri
     delta_shape(source, bytes.len())?;
     let zone = arithmetic_zone(source)?;
     let mut values = bytes.iter();
-    calculate_rows(source, unit, dtype, |_, tick| {
+    calculate_rows(source, unit, dtype, true, |_, tick| {
         let bytes = values.next().ok_or_else(|| {
             Failure::new(Kind::Runtime, "validated Delta companion length was lost")
         })?;
@@ -544,9 +584,17 @@ fn delta_column(source: &Series, target: &Series, subtract: bool) -> Result<Seri
 
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
+    crate::wire::plan_ensure!(
+        &kwargs.entry,
+        fields.len() == if kwargs.scalar { 1 } else { 2 },
+        "invalid Delta plugin input count"
+    );
     if !kwargs.scalar {
-        polars_ensure!(fields[1].dtype()==&DataType::Binary,InvalidOperation:"Delta companion requires native Binary dtype")
+        crate::wire::plan_ensure!(
+            &kwargs.entry,
+            fields[1].dtype() == &DataType::Binary,
+            "Delta companion requires native Binary dtype"
+        )
     }
     let dtype = (|| {
         kwargs.scalar_value()?;
@@ -558,7 +606,11 @@ pub fn output_field(fields: &[Field], kwargs: Options) -> PolarsResult<Field> {
 
 /// Evaluate the delta expression on native Series.
 pub fn pldt_delta(inputs: &[Series], kwargs: Options) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==if kwargs.scalar{1}else{2},InvalidOperation:"invalid Delta plugin input count");
+    crate::wire::plan_ensure!(
+        &kwargs.entry,
+        inputs.len() == if kwargs.scalar { 1 } else { 2 },
+        "invalid Delta plugin input count"
+    );
     (|| {
         if let Some(delta) = kwargs.scalar_value()? {
             let source = &inputs[0];

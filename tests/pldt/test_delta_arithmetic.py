@@ -10,6 +10,8 @@ import pytest
 from rstimes import Pldt,Delta
 from rstimes import _native
 
+pytestmark = pytest.mark.polars
+
 
 def ticks(value):return value.to_physical().to_list()
 def tick(text,unit="ns"):return int(np.datetime64(text,unit).astype(np.int64))
@@ -239,7 +241,7 @@ def test_concrete_delta_vectors_follow_full_domains_slices_chunks_and_streaming(
     expr=pl.col("time").pldt.add_delta([Delta(nanoseconds=i) for i in [1,2,3,4]])
     q=pl.DataFrame(raw).lazy().select(expr).slice(1,2)
     assert ticks(q.collect(engine="streaming")["time"])==[1002,2003]
-    with pytest.raises((ValueError,pl.exceptions.PolarsError)):
+    with pytest.raises(pl.exceptions.ComputeError):
         pl.DataFrame(raw).lazy().filter(pl.col("time")>0).select(expr).collect()
     scalar=pl.col("time").pldt.add_delta(Delta(nanoseconds=1)).over("g")
     frame=pl.DataFrame({"time":raw,"g":["A","B","A","B"]})
@@ -250,7 +252,7 @@ def assert_delta_error_in_all_engines(frame, expr, row, reason):
     query = frame.lazy().select(expr)
     assert query.collect_schema()["stamp"] == pl.Datetime("us", "America/New_York")
     original = frame.clone()
-    prefix = f"Pldt.add_delta: batch item {row}: {reason}"
+    prefix = f"Expr.pldt.add_delta: batch item {row}: {reason}"
     for phase, execute in (
         ("select", lambda: frame.select(expr)),
         ("collect", query.collect),
@@ -418,7 +420,7 @@ def test_concrete_delta_companion_uses_logical_group_length_and_order():
     deltas=[Delta(nanoseconds=1),Delta(nanoseconds=2)]
     expr=pl.col("time").pldt.add_delta(deltas).over("g")
     assert ticks(frame.lazy().select(expr).collect()["time"])==[1,1001,2002,None]
-    with pytest.raises((ValueError,pl.exceptions.PolarsError)):
+    with pytest.raises(pl.exceptions.ComputeError):
         frame.select(pl.col("time").pldt.add_delta([Delta()]*4).over("g"))
 
 
@@ -441,3 +443,119 @@ def test_date_difference_checks_only_the_real_final_duration_capacity():
     minimum=pl.Series([-(1<<63)],dtype=pl.Datetime("ns"))
     assert ticks(Pldt([-1],unit="ns")-minimum)==[(1<<63)-1]
     assert ticks(Pldt([0],unit="ns")-np.array([np.datetime64("NaT")]))==[None]
+
+
+def test_scalar_month_preserves_valid_minimum_and_independent_nulls():
+    minimum = -(2**63)
+    source = pl.Series("t", [None, minimum, 0], dtype=pl.Datetime("ns"))
+    frame = source.to_frame()
+    # The minimum tick falls on September 21, 1677. January 1970 has 31 days.
+    day = 86_400_000_000_000
+    expected = [None, minimum + 30 * day, 31 * day]
+    delta = Delta(months=1)
+    expr = pl.col("t").pldt.add_delta(delta)
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == frame.schema
+    for result in (source.pldt.add_delta(delta), frame.select(expr)["t"], query.collect()["t"]):
+        assert result.name == "t" and result.dtype == source.dtype
+        assert ticks(result) == expected
+    assert ticks(source) == [None, minimum, 0]
+
+
+@pytest.mark.parametrize("unit", ["ms", "us", "ns"])
+@pytest.mark.parametrize("method", ["add_delta", "sub_delta"])
+def test_empty_null_delta_preserves_datetime_schema(unit, method):
+    source = pl.Series("stamp", [], dtype=pl.Datetime(unit, "UTC"))
+    frame = source.to_frame()
+    operand = pl.Series("delta", [], dtype=pl.Null)
+    expr = getattr(pl.col("stamp").pldt, method)(operand)
+    query = frame.lazy().select(expr)
+    assert query.collect_schema() == frame.schema
+    eager = getattr(source.pldt, method)(operand)
+    for actual in (eager, frame.select(expr)["stamp"], query.collect()["stamp"],
+                   query.collect(engine="streaming")["stamp"]):
+        assert actual.name == "stamp" and actual.dtype == source.dtype
+        assert actual.to_physical().to_list() == [] and actual.null_count() == 0
+
+
+def test_row_callback_accepts_exactly_one_null():
+    class NullResult(Delta):
+        def __radd__(self, other):
+            return pl.Series([None], dtype=pl.Null)
+
+    class Multiple(Delta):
+        def __radd__(self, other):
+            return pl.Series([None, None], dtype=pl.Null)
+
+    source = Pldt([0, 1], unit="ns", name="event")
+    result = source + [NullResult(), Delta()]
+    assert result.name == source.name and result.dtype == source.dtype
+    assert ticks(result) == [None, 1]
+    with pytest.raises(TypeError):
+        source + [Multiple(), Delta()]
+    assert ticks(source) == [0, 1]
+
+
+def test_named_delta_errors_identify_the_operand():
+    for owner in (Pldt([0, 1]).pldt, pl.col("event").pldt):
+        for apply in (owner.add_delta, owner.sub_delta):
+            with pytest.raises(TypeError, match=r"delta\[0\]"):
+                apply([1, 2])
+
+    class Refused(Delta):
+        def __radd__(self, other):
+            return NotImplemented
+
+    with pytest.raises(TypeError, match="delta="):
+        Pldt([0]).pldt.add_delta(Refused())
+
+
+@pytest.mark.pandas
+@pytest.mark.parametrize("field, entry, call", [
+    ("dtype", "Pldt.add", lambda s, v: s.add(days=v)),
+    ("dtype", "Expr.pldt.add", lambda s, v: pl.col("d").pldt.add(days=v)),
+    ("array", "Series.pldt.add_delta", lambda s, v: s.pldt.add_delta(v)),
+    ("array", "Expr.pldt.add_delta", lambda s, v: pl.col("d").pldt.add_delta(v)),
+    ("tz", "Pldt.__sub__", operator.sub),
+    ("asi8", "Pldt.__sub__", operator.sub),
+    ("unit", "Pldt.__sub__", operator.sub),
+    ("asi8", "Pldt.__add__", operator.add),
+    ("unit", "Pldt.__add__", operator.add),
+])
+def test_arithmetic_preserves_external_property_error(field, entry, call):
+    import pandas as pd
+
+    with pytest.raises(ValueError) as previous:
+        Pldt([0], unit="invalid")
+    error = previous.value
+    args = error.args
+    cause = error.__cause__ = LookupError("original cause")
+    error.add_note("original note")
+    reads = []
+
+    def fail(self):
+        reads.append(field)
+        raise error
+
+    if field in ("dtype", "array"):
+        class Operand(pd.Series):
+            pass
+
+        operand = Operand([1, 2])
+    else:
+        duration = call is operator.add
+        base = pd.arrays.TimedeltaArray if duration else pd.arrays.DatetimeArray
+
+        class Operand(base):
+            pass
+
+        data = np.array([0, 1], dtype="timedelta64[ns]" if duration else "datetime64[ns]")
+        operand = Operand._simple_new(data, dtype=data.dtype)
+    setattr(Operand, field, property(fail))
+    source = Pldt([0, 1])
+    with pytest.raises(ValueError) as caught:
+        call(source, operand)
+    assert reads == [field]
+    assert caught.value is error and error.args == args and error.__cause__ is cause
+    assert error.__notes__[:-1] == ["original note"]
+    assert error.__notes__[-1].startswith(entry + "()")

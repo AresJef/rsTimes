@@ -11,6 +11,9 @@ import rstimes.pydt as implementation
 from rstimes import Pydt
 from zoneinfo import ZoneInfo
 
+pytestmark = pytest.mark.core
+
+
 UTC = timezone.utc
 REGIONAL_ANCHORS = (
     ("America/New_York", datetime(2024, 11, 3, 5, tzinfo=UTC)),

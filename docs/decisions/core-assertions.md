@@ -1,21 +1,21 @@
 # rsTimes 核心断言（C01–C26）
 
-本文保留 C01–C26 共 26 组、77 个编号子条款。总控操作指引见 [AGENTS.md](../../AGENTS.md)，产品要求总表见 [requirements.md](requirements.md)，原始批准出处见 [README.md](README.md)。
+总控操作指引见 [AGENTS.md](../../AGENTS.md)，产品要求总表见 [requirements.md](requirements.md)，原始批准出处见 [README.md](README.md)。
 
 ## 按改动定位现行契约
 
-基础契约见 [PLDT 与 Delta 最终决定](../PLDT与Delta纳秒升级最终讨论决定-20261030.md) 和 [Pddt 重写最终决定](../Pddt重写最终讨论决定-20261026.md)。下表 P 编号指后者，PL、A–N、GN 编号指前者，以后来明确批准的覆盖决定为准。
+按[冻结档案与覆盖顺位](README.md)查原件。下表 P 指 Pddt 决定，PL、A–N、GN 指 PLDT 与 Delta 决定。
 
 | 改动域 | Pddt／Parser／Pydt | PLDT／Delta 及具体边界 |
 |---|---|---|
 | 对象、输入、参数与生态 | P01–P04、P18 | PL01/02、A01–A04、B01–B05、M01–M04。Pldt 自有输入拒 Mapping/set/frozenset，长度一集合不广播。 |
 | 单位、宽年份、有效位与导出 | P05、P15 | C01–C06、K01–K04。Pddt 支持 s/ms/us/ns 与 NaT 哨兵；Pldt 支持 ms/us/ns，独立有效位可保留有效的 int64 最小值，含 C04 的 `allow_nat_collision=False` 边界。 |
-| Parser／Configs、default、文本与格式工厂 | P04–P08、P10、P16、P17 | D01–D04、D01.O1–O4、E01–E05、N01。Expr 创建时固定配置，eager 保留活回调。独立整数/浮点文本另读 [NumericParsing.md](../NumericParsing.md)。 |
+| Parser／Configs、default、文本与格式工厂 | P04–P08、P10、P16、P17 | D01–D04、D01.O1–O4、E01–E05、N01。Expr 创建时固定配置，立即执行保留活回调。独立整数/浮点文本另读 [NumericParsing.md](../NumericParsing.md)。 |
 | strptime、date_range、时区与 Snap | P08–P10、P13、P17 | C、D04、E01–E05、H01–H06、I01–I03。明确原生与委托边界；H01 按 Polars 的时区字符串规则交付。 |
 | 日历字段、周期移动、加减与 Delta | P03–P05、P11、P12、P17 | F01–F04、G01–G03、H01–H06、I01–I03。字段替换走 `.pddt.replace`／`.pldt.replace`，宿主 replace 保持原义。Delta ns 按 G01.N、GN01–GN13（尤其 GN03–GN05、GN10）；U1 逐字段合并、U2 NumPy 左侧、U3 真实回调。 |
-| 日期查询、diff、语言与输出 | P05、P14、P15 | J01–J04、K01–K04。自 1.1.1 起，Pddt／Pldt／Series.pldt／Expr.pldt 的 `isocalendar()` 年份按 [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) 返回 `Int64`，`week`/`day` 返回 `UInt32`。格式输出的 `%f`、`%.[1-9]f`、`%.0f` 按 K03 与各类已批准精度；1.2.0 候选线中三类 `strftime` 4 位补零、负年与 `toseconds` 精确舍入等覆盖项见 [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md)。 |
-| 结果、频率、子类、复制和 pickle | P16、P17 | L01–L04、M01–M04、G03。核宿主容器、元数据和真实回调，区分非 elementwise 伴随列、聚合标量和惰性 schema。 |
-| 错误、文案、验证与发行 | P18、E01–E32 | N01–N04。严格成绩按实际工件归属，权限与预算按当轮明确授权。 |
+| 日期查询、diff、语言与输出 | P05、P14、P15 | J01–J04、K01–K04。自 1.1.1 起，Pddt／Pldt／Series.pldt／Expr.pldt 的 `isocalendar()` 年份按 [isocalendar-year-int64-20261123.md](isocalendar-year-int64-20261123.md) 返回 `Int64`，`week`/`day` 返回 `UInt32`。格式输出的 `%f`、`%.[1-9]f`、`%.0f` 按 K03 与各类已批准精度；自 `1.2.0` 起，三类 `strftime` 4 位补零、负年与 `toseconds` 精确舍入等覆盖项见 [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md)。 |
+| 结果、频率、子类、复制和 pickle | P16、P17 | L01–L04、M01–M04、G03。核宿主容器、元数据和真实回调，区分非逐元素伴随列、聚合标量和惰性 schema。 |
+| 错误、文案、验证与发行 | P18、[异常标准 Q1–Q8](exception-standard-20261226.md) | N01–N04。严格成绩按实际工件归属，权限与预算按当轮明确授权。 |
 
 ---
 
@@ -40,9 +40,9 @@
 
 ### C04 最小共享 Rust 内核与完整路径效率
 
-- **C04.1** 语义相同的日历/解析/单位/边界共用最小明确 Rust 函数，标量/批量输入和目标容量/输出分开；不把 Pydt 强塞一行数组，不让 Pddt／Pldt 逐行调用公开 Pydt/Parser。Pldt 插件 worker 只处理 Rust 字段／typed buffers，不接触 Python 对象或重新 attach；必要真实外部协议限明确 eager 适配边界。
-- **C04.2** 共享内核不依赖宿主特化开关，薄壳出口优化留在各端，共享时保留单位、有效位、回调与失败阶段差异。 普通计算在紧凑原生字段/整数/缓冲中完成，尽量只构造最终对象；查询/整数导出不先造临时 Pddt。不重复解析、包装或分配，不以塞满开关的大函数替代共享。
-- **C04.3** 安全、可维护性及同语义完整公开调用性能优先；必要协议载体或有整体效率证据的 `datetime` 适配可保留并独立携带 ns。不强制零 Python 对象，不为少对象损坏真实子类行为。
+- **C04.1** 按[架构](../architecture.md)分三层。日历、解析、单位和边界的同义算法只入纯 Rust 共享核，不设宿主开关。Polars 列核不依赖 Python，Expr 执行线程只读 Rust 字段和原生缓冲，禁止重新接入 Python。宿主薄壳保留各端出口优化、目标容量、单位、有效位、读取时点、真实协议与失败阶段。
+- **C04.2** 标量不塞一行数组，批量直操紧凑字段与原生缓冲，不逐行调公开 Pydt 或 Parser。尽量只造最终对象，查询和整数导出不先造临时 Pddt。避免重复解析、包装、分配，必要外部协议留在立即执行适配边界。
+- **C04.3** 自有标量计算和不可变描述符优先 Rust 直出，同阶段合并准备，去无业务 Python 转发与多余跨语言往返。保绑定、回调、快照、委托、状态与失败阶段。按安全、可维护性和同义完整公开调用实测取舍，必要协议载体或有整体效率证据的 `datetime` 适配可独立携带 ns，不能为省对象损害子类行为。
 
 ### C05 真实类型、元数据与依赖准备
 
@@ -52,15 +52,15 @@
 ### C06 一维集合与按用途配对
 
 - **C06.1** Pddt 自有批量入口共用 list/tuple、一维 ndarray、pandas Series/适用 Index/ExtensionArray、可选 Polars Series、生成器/iterator/range 及合法一维 Iterable；合法非连续切片也支持。外层可读不表示每种元素合法。
-- **C06.2** Pddt 自有集合入口中，Mapping 只迭代键，set/frozenset 按实际顺序，不取 values/猜字段表/排序。`str` 为文本标量，`bytes`/`bytearray` 不拆字节；DataFrame/Polars DataFrame/LazyFrame、零维/二维、嵌套行不自动取列/收集/展平。Pldt 自有输入拒绝 Mapping/set/frozenset。
+- **C06.2** Pddt 自有集合入口中，Mapping 只迭代键，set/frozenset 按实际顺序，不取 values/猜字段表/排序。`str` 为文本标量，分流前拒 `bytes`、`bytearray`、`memoryview` 及其子类，不拆字节；DataFrame/Polars DataFrame/LazyFrame、零维/二维、嵌套行不自动取列/收集/展平。Pldt 自有输入拒绝 Mapping/set/frozenset。
 - **C06.3** 普通构造须集合、不隐式重复标量；命名工厂标量须合法 `size`、列不同时给 `size`；多分量标量广播到共同列长、全标量须 `size`。freq/周期/unit/tz/cfg/default/普通开关/格式/locale/inclusive/size/periods/fsp 精度等仍按单值职责。
 - **C06.4** 已批准逐行目标为标量广播或严格等长列；长度 1 集合不当标量、Series 按位置不按标签、多列等长。空列也校验所传选项。`ambiguous` 布尔列按原完整行策略，`nonexistent` 不扩成逐行列；继承索引/集合操作保留 C03 及自身用途。
 
 ### C07 一次准备与原生值
 
-- **C07.1** 外部边界校验结构与语义值域，内部由类型承载已证明的不变量。R13 独立插件与 C22 反序列化各自校验。 实参按实际角色准备一次：已约定读取原生数据的入口直接取真实存储，接受外部协议的入口执行约定协议并保留结果／原异常；后续复用同一已准备值，不重复转换／迭代，不先 int 判零再转换一次，不检测或执行覆写来与原生值比对。标量整列外准备，不展开 N 份。不为刻意 hook 组合新增专用兼容层、全调用锁、永久业务资格缓存或 trusted 开关；真实协议与回调后可能失效的独立条件按 C07.3 保留，不将原生读取泛化为忽略所有子类覆写。
-- **C07.2** 合法原生列尽量直接读取并持有 owner/必要快照；普通内核使用紧凑原生整数、布尔和必要缺失/存在标记，不让公开 None/Python 数字进入计算循环。Polars Datetime 单值纪元与进入 Pddt 自有算术的 Polars Duration 按实际 Polars tick／unit／timezone／validity 与同一 owner 读取，不把内部 `to_numpy`／`cast` 当隐式业务转换；显式转换结果、主动数组导出协议（`__array__`/`to_numpy`）和其它真实协议各守原职责。dtype／形状／长度／有效位／精度／最终容量及并发稳定性仍独立保护。
-- **C07.3** 外部真实协议按既定调用、返回、原异常保护，不把一次读取泛化成所有方向只许一次回调。`relativedelta` 原字段转换既有 weekday/leapdays 在数值回调后的必要活状态复核保持，不为“一次”删掉安全规则。既有 Timestamp 子类反向 `NotImplemented` 边界保持：Pydt 在左一次；Timestamp 子类在左可全局两次并有状态差异。
+- **C07.1** 公开实参、R13 独立插件载荷、C22 恢复状态各在入口一次强校验结构、词表和值域，首错按[参数标准 P1–P3](param-type-standard-20261226.md)。按角色取原生存储或执行真实协议，复用同一准备值，不重复转换、迭代、先转整数判零或调用覆写来比值。标量在循环外准备，不展开多份。内部用类型承载不变量，禁碰撞哨兵、无据判空、全调用锁、永久资格缓存和绕检开关，不为钩子组合加兼容层。仅回调或可变别名可破前提时复核。
+- **C07.2** 尽量直接读取合法原生列，保活所有者并按需取快照；普通内核使用紧凑原生整数、布尔和必要缺失/存在标记，不让公开 None/Python 数字进入计算循环。Polars Datetime 单值纪元与进入 Pddt 自有算术的 Polars Duration 按实际 Polars 刻度、单位、时区、有效位与同一所有者读取，不把内部 `to_numpy`／`cast` 当隐式业务转换；显式转换结果、主动数组导出协议（`__array__`/`to_numpy`）和其它真实协议各守原职责。dtype／形状／长度／有效位／精度／最终容量及并发稳定性仍独立保护。
+- **C07.3** 真实外部协议保留调用、返回与原异常，不把一次读取泛化成所有方向只许一次回调。`relativedelta` 原字段转换既有 weekday/leapdays 在数值回调后的必要活状态复核保持，不为“一次”删掉安全规则。既有 Timestamp 子类反向 `NotImplemented` 边界保持：Pydt 在左一次；Timestamp 子类在左可全局两次并有状态差异。
 
 ### C08 None、零、负数、缺失与原子失败
 
@@ -70,10 +70,10 @@
 
 ### C09 数值、布尔按角色读取
 
-- **C09.1** 已批准统一整数协议的参数接受 Python/NumPy 整数及合法 `__index__`，先按 C09.3 排除 bool。真实 Python `int` 及其子类直接读取存储整数，不用覆写 `__int__`／`__index__` 替换原值；NumPy 整数及其它合法 index 来源按既定适配／协议准备一次，保原异常，不以 `int()` 作通用转换。float 含 `1.0`、数字文本、仅 `__int__` 对象报 `TypeError`。覆盖 Pydt/Pddt `frommicroseconds`、序数/ISO/年内日、offset、命名 add/sub、fsp、目标年份、绝对字段/选择/查询；范围依用途，合法查询非匹配返回 `False`。Delta `years`/`quarters`/`months` 同用整数协议，正负/零和 checked 范围保持；明确例外按 C09.4。
-- **C09.2** Delta `weeks` 至 `nanoseconds` 支持整数/index 及 Python `float`/真实 NumPy `float16`/`32`/`64` 完整换算；独立 `longdouble`/扩展浮点、`Decimal`/`Fraction`/`complex`/文本、仅 int/float 转换对象拒绝。真实别名按身份，不依平台位数猜。NaN 报 `ValueError`，无穷/超范围报 `OverflowError`。构造、原字段导入、四方向/批量统一，不额外截掉来源小数。整数贡献保持精确；合法二进制浮点贡献在唯一 ns 准备核中精确合并，最后在 Delta 值出口取偶一次，不保亚 ns 残量，不降级回 us 近似。absolute `microsecond`／`nanosecond` 各自保存存在状态，字段合并按 GN04／U1。
+- **C09.1** 已批准统一整数协议的参数接受 Python/NumPy 整数及合法 `__index__`，先按 C09.3 排除 bool。真实 Python `int` 及其子类直接读取存储整数，不用覆写 `__int__`／`__index__` 替换原值；NumPy 整数及其它合法索引来源按既定适配／协议准备一次，保原异常，不以 `int()` 作通用转换。float 含 `1.0`、数字文本、仅 `__int__` 对象报 `TypeError`。覆盖 Pydt/Pddt `frommicroseconds`、序数/ISO/年内日、offset、命名 add/sub、fsp、目标年份、绝对字段/选择/查询；范围依用途，合法查询非匹配返回 `False`。Delta `years`/`quarters`/`months` 同用整数协议，保留正负与零的含义并检查范围；明确例外按 C09.4。
+- **C09.2** Delta `weeks` 至 `nanoseconds` 支持整数、索引协议及 Python `float`/真实 NumPy `float16`/`32`/`64` 完整换算；独立 `longdouble`/扩展浮点、`Decimal`/`Fraction`/`complex`/文本、仅 int/float 转换对象拒绝。真实别名按身份，不依平台位数猜。NaN 报 `ValueError`，无穷/超范围报 `OverflowError`。构造、原字段导入、四方向/批量统一，不额外截掉来源小数。整数贡献保持精确；合法二进制浮点贡献在唯一 ns 准备核中精确合并，最后在 Delta 值出口取偶一次，不保亚 ns 残量，不降级回 us 近似。绝对字段 `microsecond`／`nanosecond` 各自保存存在状态，字段合并按 GN04／U1。
 - **C09.3** 自有数字/数量/日期/纪元和实际使用的数值 default 先拒绝 Python/NumPy bool；普通开关只收这两种真布尔，空/原生输入也检查，不调用任意真假协议。`fold` 仅按已批整数 0/1 和两 bool 例外；DST 策略/合法 mask/外部来源字段按专门语义。
-- **C09.4** 明确例外保持：裸刻度可收整值 float 但不截非整数；秒数/实际数值 default 保留专用小数协议，不扩大为任意 `float()`。`relativedelta` 来源 bool 按含义处理，如 `month=False` 未设/`True` 一月、`hour=False` 零时、相对 `True` 为 1；不调用 `normalized`，不扩大 weekday/leapdays。`take`/`repeat` 仅 C03。
+- **C09.4** 裸刻度按[参数标准 Q5](param-type-standard-20261226.md)拒所有非 NaN 浮点（含 `1.0`），NaN 仅按入口缺失规则处理。秒数/实际数值 default 保留专用小数协议，不扩大为任意 `float()`。`dateutil.relativedelta` 来源 bool 按含义处理，如 `month=False` 未设/`True` 一月、`hour=False` 零时、相对 `True` 为 1；不调用 `normalized`，不扩大 weekday/leapdays。`take`/`repeat` 按 C03 完整委托 pandas。
 
 ### C10 构造选单位、已有对象固定单位
 
@@ -91,13 +91,13 @@
 ### C12 日历和目标容量决定年份
 
 - **C12.1** 共同日历内核支持当前 unit 容纳的零年/负年/宽年；Pydt/`datetime` 最终 1–9999。便利上限选择/月末与严格 `replace` 分别按既定契约，不把目标容量偷偷改成字段截取。
-- **C12.2** Parser ISO 优先/通用路径同义识别完整四位零年，明确零年不被 default 覆盖；最终 `dtclass` 决定构造，整数出口不套 `datetime`/64 位容器容量。保持原生 checked 安全，不因此扩普通 Parser 负年份语法；`strptime` 宽年按专用明确格式。
+- **C12.2** Parser ISO 优先/通用路径同义识别完整四位零年，明确零年不被 default 覆盖；最终 `dtclass` 决定构造，整数出口不套 `datetime`/64 位容器容量。保留原生溢出检查，不因此扩普通 Parser 负年份语法；`strptime` 宽年按专用明确格式。
 
 ### C13 元数据、所有权与低成本复用
 
 - **C13.1** Pddt 日期变换保留 unit、真实 ns、tz、name 和原 NaT 位置；freq 仅仍有效且验证时保留，不伪造日期/dtype/freq。
-- **C13.2** 持有 owner，处理 lifetime/stride/字节序/外部可变数据及必要快照；`copy=True` 隔离、`copy=False` 安全时可借，不承诺所有输入零复制或共享数据绝对不可变。
-- **C13.3** 低成本已知不变可返回原对象，不全列扫描只为证明 `is`；明确复制/业务状态/元数据改变不能被 no-op 省略。状态/复制按 C22。
+- **C13.2** 持有所有者，处理生命周期/步幅/字节序/外部可变数据及必要快照；`copy=True` 隔离、`copy=False` 安全时可借，不承诺所有输入零复制或共享数据绝对不可变。
+- **C13.3** 低成本已知不变可返回原对象，不全列扫描只为证明 `is`；显式复制、业务状态或元数据变更不能按无操作省略。状态/复制按 C22。
 
 ### C14 共享 Parser 与选项优先级
 
@@ -124,7 +124,7 @@
 ### C18 时区服务及附加/转换/去除
 
 - **C18.1** 标准 UTC/`timezone`/`ZoneInfo`/IANA 字符串及受支持自定义 `tzinfo` 按既定规则；真实 pytz 只取有效地区名到 `ZoneInfo`，无效名报错，不强依赖 pytz、不猜固定偏移。自定义 `tzinfo` 无法形成 pandas 列时明确错误。Pldt、Series.pldt 和 Expr.pldt 的输出目标只接受 IANA `str`、偏移可编码的内建 `datetime.timezone` 或精确类型的具名 `ZoneInfo`。拒绝 `ZoneInfo` 子类和 `ZoneInfo.from_file` 目标。已有 aware 来源仍按真实来源协议处理。
-- **C18.2** `local` 首次实际需要时发现并缓存成功 `ZoneInfo`，失败不回退 UTC；不导入即探测系统。（1.2.0 候选线 `E-02` 仅针对本地名明确为 `"UTC"`/`"Etc/UTC"` 且因缺 `tzdata` 触发 `ZoneInfoNotFoundError` 时兜底 `timezone.utc`，详见 [shared-native-wave-a-20261217.md](shared-native-wave-a-20261217.md)。）
+- **C18.2** `local` 在首次实际需要时发现并缓存成功结果，导入时不探测。自 `1.2.0` 起按 [Wave A E-02](shared-native-wave-a-20261217.md)，仅本地名明确为 `"UTC"` 或 `"Etc/UTC"` 且缺时区数据触发 `ZoneInfoNotFoundError` 时用 `timezone.utc`。其他无效或缺库地区名报 `ValueError`。
 - **C18.3** aware 有效时间点按真实时刻转换，naive 按明确来源/目标本地化；混合来源需要 tz 就明确给，不猜第一行/退 object；带区数组 UTC 刻度不能当本地 YMD。
 - **C18.4** `tz_localize(None)` 去区保钟表；`tz_convert(None)` 先 UTC 去区且须 aware；`astimezone(None)` 为 local；`tz_switch(None)` 按既定保钟表去区，naive 来源转非空目标须 `base_tz`，`naive=True` 在完成转换后保目标钟表。`None` 逐入口解释。
 
@@ -151,16 +151,16 @@
 
 - **C22.1** 默认保存合法业务 dict/已设 slots，核心日期/unit/tz/name/有效 freq 与业务分开；不重复导出缓存/引用管理，不删所有下划线业务字段。Pddt／Pldt 默认业务状态应用对合法 dict 及真实子类按内置存储条目捕获稳定浅快照，验证与应用同一批条目；不把容器虚拟 keys／getitem 结果当默认状态数据。浅复制新外壳按规则共享日期及业务引用，`Pddt.copy` 默认 `deep=False`。
 - **C22.2** 深复制同一 memo 保别名/循环，日期缓冲按规则独立；pickle 版本化验证核心后按协议恢复业务。默认不重跑业务初始化。仅支持现行版本化载荷，包括 Configs v2 六元组和 Delta v2 状态四元组 `("rstimes.delta", 2, tuple_of_17_ints, metadata)`（按 GN10 验证）。基础 Delta 的 `metadata` 为 `None`，四元组第三项要求 17 个精确 Python 整数的元组。第三项为 `bytes(144)` 时拒绝。Polars Binary 伴随列及标量 Delta Expr 使用 136 字节小端记录。pickle 归约的私有重建实参另加 8 字节标记，这些出口共享 17 个规范字段的顺序和范围校验。自定义真实状态协议仍按 C22.3。Pydt、Pddt 和 Pldt 共用 `__setstate__` 验证与 `__reduce_ex__(protocol)` 分派，无 `error_order` 开关。
-- **C22.3** 尊重真实 `__copy__`/`__deepcopy__`/`__reduce*__`/`__getstate__`/`__setstate__` 及原异常，自定义状态不套默认格式，不丢字段/额外补用户没选的字段；用户协议自己选择构造则保留。C22.1 的默认容器存储与这些真实自定义协议分工，正常 setter、同一 memo、别名／循环及独立核心 codec 仍保留；浅快照不冻结整个业务对象图，不承诺任意回调副作用回滚。Delta 采用标准库 `copy` 分派。其哈希按规范字段在 Rust 中确定性计算，跨 Python 版本复用同一算法，零 Python 对象分配。
+- **C22.3** 尊重真实 `__copy__`/`__deepcopy__`/`__reduce*__`/`__getstate__`/`__setstate__` 及原异常，自定义状态不套默认格式，不丢字段/额外补用户没选的字段；用户协议自己选择构造则保留。C22.1 的默认容器存储与这些真实自定义协议分工，正常 setter、同一 memo、别名／循环及独立核心编解码仍保留；浅快照不冻结整个业务对象图，不承诺任意回调副作用回滚。Delta 采用标准库 `copy` 分派。其哈希按规范字段在 Rust 中确定性计算，跨 Python 版本复用同一算法，零 Python 对象分配。
 
-### C23 E01–E32 错误架构
+### C23 [异常标准 Q1–Q8](exception-standard-20261226.md) 错误架构
 
-- **C23.1** 自有错误写实际公开入口、字段、可靠位置／范围和简短安全预览，仅在失败时构造上下文。保全原始阶段与角色，避免泄露整列或用内部 Rust 名替代公开入口。eager 可报告确定的全列行号，Expr 创建、schema 规划和 worker 算行按各自阶段诊断，只有能可靠定位时才报批内位置。
-- **C23.2** 外部原异常、严重错误和必要原因链/二次失败保持，不吞错求成功；完整复用宿主保持原异常、不加包装。
+- **C23.1** 自有错误创建点确权，同因同类，保首错。仅失败时补真实公开入口、参数、阶段、可靠位置或范围与免钩子有界预览。原始输入按绝对位置限前 96 码点，不泄露整列。立即执行可报确定的全列位置。Expr 建图按 Python 异常，规划与执行按 Q7 报 `ComputeError`，只有执行可报可靠批内位置。
+- **C23.2** 按实际绑定隔离 `Pydt.__replace__`，按真实 MRO 隔离 Pldt 构造覆写。外部异常保原对象、原因链与用户注释，按线程区分传播。严重异常直通，不吞二次失败。完整宿主委托不包装。
 
 ### C24 用户文档、类型及 demo 同步
 
-- **C24.1** 全部公开 `.pyi` 类/方法/独立函数有准确注解、英文用户 docstring、参数/返回及必要例子，明确 unit/tz/缺失/错误；不以内部源码说明代替用户用法。
+- **C24.1** 全部公开 `.pyi` 类/方法/独立函数有准确注解、英文用户文档字符串、参数/返回及必要例子，明确 unit/tz/缺失/错误；不以内部源码说明代替用户用法。
 - **C24.2** 采用时同步源码/`.pyi`/指南/调用方及四个 demo/`runtime.json`。demo 选择明确环境/版本/native 指纹，直接运行不静默旧包/临时编译，导入模块不替换调用方进程。
 
 ### C25 独立预期与同产物证据
@@ -170,6 +170,6 @@
 
 ### C26 结构精简、工具纪律与授权边界
 
-- **C26.1** 非公开实现不为旧写法保留兼容包袱。撤回缺乏完整公开调用实测收益的复杂快路，在根因层修复缺陷。 优先采用直接清晰的实现。拟删除检查或重复工作时，按 C04/C07 核负责校验的一层、下游使用的值与 owner、中间回调或外部写入，并指出省去的具体步骤。结构精简保正确性、安全、可维护性及适用性能保护；声称提速须以完整公开调用的可靠改善为据，无益写法记明依据、收窄或撤回。
+- **C26.1** 非公开实现不为旧写法保留兼容包袱。撤回专为提速却无完整公开调用实测净收益的复杂快路，在根因层修复缺陷。优先采用直接清晰的实现。删除低版本分支前按[原则 9](README.md)核全矩阵可达性与 C05.2。拟删除检查或重复工作时，按 C04/C07 核负责校验的一层、下游使用的值与所有者、中间回调或外部写入，并指出省去的具体步骤。结构精简保正确性、安全、可维护性及适用性能保护；声称提速须以完整公开调用的可靠改善为据，无益写法记明依据、收窄或撤回。
 - **C26.2** 新增测试、探针或工具须对应真实缺口与明确验收条件，优先复用仓库现有入口，不重复造框架。
 - **C26.3** 任务范围、工时预算与操作权限以本轮用户明确任务及现行计划为准；已有采用清单用于识别产物，不自动授予修改运行代码、清理、回退或发布的权限。

@@ -75,6 +75,9 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         DataType::Datetime(unit, key) => (super::input::epoch_unit(*unit), key.as_ref()),
         _ => (Unit::Millisecond, None),
     };
+    if K == op::OUTPUT_NAIVE && matches!(source.dtype(), DataType::Datetime(_, None)) {
+        return Ok(source.clone());
+    }
     let aware = key.is_some();
     let utc = K == op::OUTPUT_TIMESTAMP
         || (K == op::OUTPUT_SECONDS || K == op::OUTPUT_MICROSECONDS) && options.utc;
@@ -116,6 +119,28 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         && let Ok(dates) = source.datetime()
     {
         match unit {
+            Unit::Millisecond => {
+                let mut output = super::finish::NumericOutput::<Int64Type>::new(
+                    source.name().clone(),
+                    source.len(),
+                    source.null_count() == 0,
+                );
+                for (row, tick) in dates.physical().iter().enumerate() {
+                    match tick {
+                        Some(tick) => {
+                            output.append_value(tick.checked_mul(1000).ok_or_else(|| {
+                                Failure::new(
+                                    Kind::Capacity,
+                                    "microseconds exceed int64 output capacity",
+                                )
+                                .at(row)
+                            })?)
+                        }
+                        None => output.append_null(),
+                    }
+                }
+                return Ok(output.finish().into_series());
+            }
             Unit::Microsecond => return Ok(dates.physical().clone().into_series()),
             Unit::Nanosecond => {
                 return Ok(dates
@@ -162,6 +187,7 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
         },
     );
     let mut cached = None;
+    let mut calendar = None;
     let mut iso_buffer = String::new();
     super::input::visit_nanos(source, |row, value| {
         let result = (|| {
@@ -179,7 +205,7 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
             };
             if K == op::OUTPUT_TZNAME {
                 if let Some(zone) = &zone {
-                    strings.append_value(zone.abbreviation(instant)?);
+                    zone.with_offset_name(instant, |_, name| strings.append_value(name))?;
                 } else {
                     strings.append_null();
                 }
@@ -225,18 +251,31 @@ fn execute<const K: u8>(source: &Series, options: &Options) -> Result<Series, Fa
                     let position=if K==op::OUTPUT_MONTH_NAME{crate::calendar_query::fact::<{ op::QUERY_MONTH }>(wall,None,&mut cached)?-1}else{12+crate::calendar_query::fact::<{ op::QUERY_WEEKDAY }>(wall,None,&mut cached)?};
                     strings.append_value(crate::localization::native_name(options.group,position as usize).ok_or_else(||Failure::new(Kind::Value,"invalid compiled date name position"))?);
                 },
-                op::OUTPUT_ISOFORMAT|op::OUTPUT_CTIME=>{
-                    let f=crate::date_transform::fields(wall).map_err(|e|Failure::from(crate::period::Error::from(e)))?;
+                op::OUTPUT_ISOFORMAT | op::OUTPUT_CTIME => {
+                    // Cache Gregorian facts only. The wall clock and UTC offset
+                    // can both change within a local day, including at a fold.
+                    let ordinal = i64::try_from(wall.div_euclid(DAY) + 719_163)
+                        .map_err(|_| Failure::new(Kind::Capacity, "calendar day exceeds native range"))?;
+                    let day = crate::calendar_query::CalendarDay::resolve(ordinal, &mut calendar)?;
+                    let [year, month, date] = day.fields;
+                    let clock = wall.rem_euclid(DAY) as i64;
+                    let fields = [
+                        year, month, date,
+                        clock / 3_600_000_000_000,
+                        clock / 60_000_000_000 % 60,
+                        clock / 1_000_000_000 % 60,
+                        clock / 1000 % 1_000_000,
+                        clock % 1000,
+                    ];
                     if K == op::OUTPUT_ISOFORMAT {
                         crate::temporal_output::iso_text(
-                            &mut iso_buffer, f, &options.sep, options.precision, iso_offset,
+                            &mut iso_buffer, fields, &options.sep, options.precision, iso_offset,
                         );
-                        strings.append_value(iso_buffer.as_str());
                     } else {
-                        let day = crate::calendar_query::fact::<{ op::QUERY_WEEKDAY }>(wall, None, &mut cached)? as usize;
-                        crate::temporal_output::ctime_text(&mut iso_buffer,&f,day);strings.append_value(iso_buffer.as_str());
+                        crate::temporal_output::ctime_text(&mut iso_buffer, &fields, usize::from(day.weekday));
                     }
-                },
+                    strings.append_value(iso_buffer.as_str());
+                }
                 _=>return Err(Failure::new(Kind::Runtime,"unknown output code")),
             }
             Ok(())
@@ -290,13 +329,21 @@ pub struct Kwargs {
 }
 /// Infer the output field from input fields and validated plugin arguments.
 pub fn output_field(fields: &[Field], kwargs: Kwargs) -> PolarsResult<Field> {
-    polars_ensure!(fields.len()==1,InvalidOperation:"output needs one temporal source");
+    crate::wire::plan_ensure!(
+        &kwargs.prepared.entry,
+        fields.len() == 1,
+        "output needs one temporal source"
+    );
     let options = kwargs.prepared;
     meta(&fields[0], &options).map_err(|e| e.polars(&options.entry))
 }
 /// Evaluate the output expression on native Series.
 pub fn pldt_output(inputs: &[Series], kwargs: Kwargs) -> PolarsResult<Series> {
-    polars_ensure!(inputs.len()==1,InvalidOperation:"output needs one temporal source");
+    crate::wire::plan_ensure!(
+        &kwargs.prepared.entry,
+        inputs.len() == 1,
+        "output needs one temporal source"
+    );
     let options = kwargs.prepared;
     dispatch(&inputs[0], &options).map_err(|e| e.polars(&options.entry))
 }

@@ -10,6 +10,8 @@ import gc
 from rstimes import Pldt
 from rstimes.pldt import Pldt as ModulePldt
 
+pytestmark = pytest.mark.polars
+
 
 def dates() -> pl.Series:
     """Return January/February dates with real nanoseconds and one null."""

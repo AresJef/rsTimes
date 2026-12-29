@@ -5,6 +5,8 @@ import pandas as pd
 import pytest
 from rstimes import Pddt,Configs
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("text,fmt",[
     ("2024-05-07","%Y-%m-%d"),("2024-5-7","%Y-%m-%d"),
@@ -165,7 +167,7 @@ def test_scalar_pydt_uses_same_grammar_and_last_microsecond_precision():
     assert result.utcoffset()==timedelta(hours=8)
     for year in (0,-1,10000):
         spelling=("-" if year<0 else "")+str(abs(year)).zfill(4)
-        with pytest.raises(ValueError,match="out of range"):Pydt.strptime(spelling+"-01-01","%Y-%m-%d")
+        with pytest.raises(OverflowError,match="out of range"):Pydt.strptime(spelling+"-01-01","%Y-%m-%d")
     with pytest.raises(ValueError):Pydt.strptime("00 AM","%I %p")
 
 

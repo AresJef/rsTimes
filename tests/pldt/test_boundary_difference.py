@@ -1,10 +1,13 @@
-"""J03: native boundary counts retain all units, coordinate domains and validity."""
-from datetime import datetime, timezone, timedelta
-
+"""native boundary counts retain all units, coordinate domains and validity."""
 import numpy as np
 import polars as pl
 import pytest
+from datetime import datetime, timezone, timedelta
 from rstimes import Pldt
+from rstimes.errors import ParseError
+
+pytestmark = pytest.mark.polars
+
 
 SCALES = {"ms": 1_000_000, "us": 1000, "ns": 1}
 STEPS = {"D": 86_400_000_000_000, "h": 3_600_000_000_000, "min": 60_000_000_000, "s": 1_000_000_000, "ms": 1_000_000, "us": 1000, "ns": 1}
@@ -231,3 +234,25 @@ def test_eager_diff_preserves_logical_rows_across_detach_threshold(rows):
                    pl.Series(np.zeros(rows, dtype=np.int64))):
         result = source.pldt.diff(target, "ns")
         assert (result.name, result.dtype, result.to_list()) == ("time", pl.Int64, expected)
+
+
+@pytest.mark.parametrize('expression', [False, True])
+@pytest.mark.parametrize('native', [False, True])
+def test_length_and_parse_double_fault_preserves_real_preparation_order(expression, native):
+    source = Pldt(['2024-01-01', '2024-01-02'], name='time')
+    target = pl.Series('target', ['bad-date']) if native else ['bad-date']
+    exception = (pl.exceptions.ComputeError if expression else ValueError) if native else ParseError
+    match = 'length' if native else 'no date/time fields'
+    with pytest.raises(exception, match=match):
+        if expression:
+            expr = pl.col('time').pldt.diff(target, 'D')
+            pl.DataFrame({'time': pl.Series(source)}).lazy().select(expr).collect()
+        else:
+            source.pldt.diff(target, 'D')
+    valid = pl.Series('target', ['2024-01-01', None]) if native else ['2024-01-01', None]
+    expected = [0, None]
+    if expression:
+        expr = pl.col('time').pldt.diff(valid, 'D')
+        assert pl.DataFrame({'time': pl.Series(source)}).select(expr).to_series().to_list() == expected
+    else:
+        assert source.pldt.diff(valid, 'D').to_list() == expected

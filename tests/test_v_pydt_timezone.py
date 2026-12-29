@@ -6,6 +6,9 @@ import pandas as pd
 import numpy as np
 from rstimes import Pydt
 
+pytestmark = pytest.mark.pandas
+
+
 @pytest.mark.parametrize('zone,source,unit,expected', [
  ('Africa/Monrovia',(1972,1,6,23,59,59),'min',(1972,1,7,0,44,30)),
  ('America/St_Johns',(1988,4,3,0,0,59),'h',(1988,4,3,2,1,0)),

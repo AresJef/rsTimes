@@ -5,6 +5,8 @@ import pytest
 from rstimes import Pldt
 from rstimes.errors import ParseError
 
+pytestmark = pytest.mark.polars
+
 
 @pytest.mark.parametrize("unit", ["ms", "us", "ns"])
 def test_missing_object_rows_do_not_read_an_irrelevant_default(unit):
@@ -105,10 +107,13 @@ def test_concurrent_list_replacements_keep_current_scalar_type():
             assert result[-1] in (0, 86_400_000)
     finally:
         stop.set()
-        writer.join()
+        writer.join(timeout=10)
+        assert not writer.is_alive()
 
 
 @pytest.mark.parametrize("mode", ["mixed", "iterator", "race"])
+# Force a source edit at the callback boundary without timing assumptions.
+@pytest.mark.narrow_probe
 def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
     import sys
     from datetime import datetime, timedelta, timezone
@@ -135,45 +140,52 @@ def test_default_date_is_frozen_but_text_rules_follow_callbacks(mode):
     date = ChangeMonth(2024, 1, 5, tzinfo=timezone.utc)
     january = 1_705_235_400_000_000
     february = 1_707_913_800_000_000
-    size = 1_000_000 if mode == "race" else 5
-    for attempt in range(3):
-        cfg = Configs()
-        calls = []
-        values = ["12:30"] * size
-        values[-1] = "14 Jan 2024 12:30"
-        writer = None
-        if mode == "race":
-            ready = Event()
+    cfg = Configs()
+    calls = []
+    values = ["12:30"] * 4 + ["14 Jan 2024 12:30"]
+    if mode != "race":
+        values[-3] = date
+        data = iter(values) if mode == "iterator" else values
+        result = Pldt.parse(data, default="14 Jan 2024", cfg=cfg, tz="UTC", unit="us")
+    else:
+        from rstimes._pldt.tz import prepare_timezone
 
-            def replace():
-                ready.wait()
-                # Schedule the write after pre-scan and before the tail is read.
-                Event().wait(0.025 / (attempt + 1))
+        cfg.add_tzone("Asia/Shanghai")
+        values[0] = "20:30 Asia/Shanghai"
+        ready, replaced = Event(), Event()
+
+        def replace():
+            if ready.wait(timeout=10):
                 values[-3] = date
+                replaced.set()
 
-            writer = Thread(target=replace)
-            writer.start()
-            ready.set()
-        else:
-            values[-3] = date
+        def synchronize(frame, event, arg):
+            # The all-text scan has completed and row zero is being localized.
+            if event == "call" and frame.f_code is prepare_timezone.__code__:
+                if frame.f_locals["parameter"] is None and not ready.is_set():
+                    ready.set()
+                    assert replaced.wait(timeout=10)
+
+        writer = Thread(target=replace)
+        previous = sys.getprofile()
+        writer.start()
         try:
-            data = iter(values) if mode == "iterator" else values
-            result = Pldt.parse(data, default="14 Jan 2024", cfg=cfg, tz="UTC", unit="us")
+            sys.setprofile(synchronize)
+            result = Pldt.parse(values, default="14 Jan 2024", cfg=cfg, tz="UTC", unit="us")
         finally:
-            if writer is not None:
-                writer.join()
-        ticks = result.to_physical()
-        assert len(ticks) == size and ticks[0] == january
-        if mode == "race" and not calls:
-            continue
-        assert calls == [5]
-        assert ticks[-3] == 1_704_412_800_000_000
-        assert ticks[-2] == january
-        assert ticks[-1] == february
-        return
-    pytest.fail("no concurrent replacement reached the date callback")
+            sys.setprofile(previous)
+            writer.join(timeout=15)
+            assert not writer.is_alive()
+        assert replaced.is_set()
+
+    assert calls == [5]
+    assert result.to_physical().to_list() == [
+        january, january, 1_704_412_800_000_000, january, february,
+    ]
 
 
+# Force a source edit at the callback boundary without timing assumptions.
+@pytest.mark.narrow_probe
 def test_live_list_downgrade_keeps_prepared_default_and_refreshes_rules():
     import sys
     from datetime import datetime, timedelta, timezone

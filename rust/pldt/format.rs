@@ -8,8 +8,7 @@ use pyo3::prelude::*;
 
 use pyo3_polars::PySeries;
 use rstimes_polars::format::*;
-#[pyfunction]
-fn _pldt_strftime<'py>(
+fn format_series<'py>(
     source: PySeries,
     context: PyRef<'_, Context>,
     zone: &Bound<'py, PyAny>,
@@ -96,7 +95,7 @@ fn host_values<'py>(
             } else {
                 crate::host_zone::utc_local(instant, zone)?.0
             };
-            let [y, m, d, ..] = crate::pydt::parts(&carrier);
+            let [y, m, d, ..] = crate::interop::datetime_parts(&carrier);
             let format = crate::strftime_output::system_format(
                 py,
                 plan,
@@ -117,6 +116,39 @@ fn host_values<'py>(
     }
     Ok(())
 }
+
+#[pyfunction]
+fn _pldt_strftime_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    context: PyRef<'_, Context>,
+    resolver: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let snapshot = super::carrier::Snapshot::capture(source)?;
+    let mut zone = py.None().into_bound(py);
+    if !context.plan.native() {
+        static DATETIME: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
+        let datetime = crate::python_cache::get_or_prepare(&DATETIME, py, || {
+            py.import("polars.datatypes.classes")?
+                .getattr("Datetime")
+                .map(Bound::unbind)
+        })?;
+        let dtype = snapshot.dtype()?;
+        if dtype.call_method0("base_type")?.is(datetime.bind(py)) {
+            let key = dtype.getattr("time_zone")?;
+            if !key.is_none() {
+                zone = resolver.call1((key,))?;
+            }
+        }
+    }
+    format_series(
+        snapshot.read()?,
+        context,
+        &zone,
+        super::export::series_type(py)?,
+    )
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(_pldt_strftime, module)?)
+    module.add_function(wrap_pyfunction!(_pldt_strftime_eager, module)?)
 }

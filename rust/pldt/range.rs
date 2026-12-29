@@ -161,7 +161,6 @@ fn _pldt_range_endpoints<'py>(
         ignoretz: false,
         isoformat,
         strict,
-        iso_only: false,
         cfg,
         input_unit: requested.unwrap_or(Unit::Nanosecond),
     };
@@ -263,11 +262,11 @@ fn _pldt_range_endpoints<'py>(
             (wall, Some(instant))
         };
         let (coordinate, known_instant) = range_generate::endpoint(
-            wall,
-            instant,
+            (wall, instant),
             normalize,
             calendar,
             requested,
+            |error| Failure::from(error).python(py, "Pldt.date_range"),
             |wall| {
                 if let Some(zone) = &zone {
                     localize(wall, zone, &endpoint_policy, unit)
@@ -313,7 +312,7 @@ fn _pldt_range<'py>(
     plan: Option<PyRef<'_, Plan>>,
     policy: PyRef<'_, PolicyContext>,
     closed: &str,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let unit = inputs.unit.max(Unit::Millisecond);
@@ -410,7 +409,7 @@ fn _pldt_range_external<'py>(
     closed: &str,
     unit: Option<&str>,
     infer: bool,
-    name: &str,
+    #[pyo3(from_py_with = super::input::column_name)] name: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let py = target.py();
     let output = inclusive(closed).map_err(|error| error.python(py, "Pldt.date_range"))?;
@@ -423,6 +422,8 @@ fn _pldt_range_external<'py>(
     let mut first = None;
     let mut last = None;
     let len = source.0.len();
+    rows.reserve(len)
+        .map_err(|error| error.python(py, "Pldt.date_range"))?;
     for (index, value) in source
         .0
         .i64()

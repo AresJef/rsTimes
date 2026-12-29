@@ -50,10 +50,3 @@ pub(crate) fn exact_type(value: &Bound<'_, PyAny>, class: &Bound<'_, PyType>) ->
     // SAFETY: both objects are retained while attached. Compare identities immediately.
     unsafe { ffi::Py_TYPE(value.as_ptr()) == class.as_type_ptr() }
 }
-
-#[inline(always)]
-pub(crate) fn has_float(value: &Bound<'_, PyAny>) -> bool {
-    // SAFETY: the bound value keeps its real type alive. Looking up the
-    // numeric protocol slot does not invoke Python conversion.
-    unsafe { !ffi::PyType_GetSlot(ffi::Py_TYPE(value.as_ptr()), ffi::Py_nb_float).is_null() }
-}

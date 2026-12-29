@@ -7,6 +7,8 @@ import rstimes
 from rstimes import Configs, Delta, Pydt, parse, parse_str
 from rstimes.errors import RstimesError, ParseError, ConfigError
 
+pytestmark = pytest.mark.core
+
 
 def test_three_domain_classes_have_unambiguous_bases():
     from rstimes import errors
@@ -143,7 +145,7 @@ def test_absolute_index_error_is_not_stringified():
 def test_unsupported_absolute_values_identify_the_field(field, value):
     with pytest.raises(TypeError) as caught:
         Delta(**{field: value})
-    assert field in str(caught.value) and 'integer' in str(caught.value)
+    assert field in str(caught.value) and ('floating-point' if type(value) is float else 'integer') in str(caught.value)
 
 
 def test_target_error_is_not_formatted_or_reconstructed():
@@ -230,3 +232,46 @@ def test_external_callback_domain_error_remains_external():
         parse_str('2024-01-02',dtclass=target)
     assert caught.value is error and error.args==('user supplied',)
     assert error.__notes__ and 'parse_str' in error.__notes__[-1]
+
+
+def test_unknown_region_subtraction_is_a_parse_error():
+    with pytest.raises(ParseError):
+        Pydt(2024, 1, 1) - "2024-01-01 Not/Here"
+
+
+@pytest.mark.parametrize("value", [Configs(), Delta()])
+def test_state_tag_errors_preserve_cause_and_original_state(value):
+    before = value.__reduce__()
+    state = before[2] if isinstance(value, Configs) else value.__getstate__()
+    with pytest.raises(ValueError, match=r"state\.tag") as invalid:
+        value.__setstate__(("\ud800", *state[1:]))
+    assert type(invalid.value) is ValueError
+    assert isinstance(invalid.value.__cause__, UnicodeEncodeError)
+    with pytest.raises(TypeError):
+        value.__setstate__((1, *state[1:]))
+    assert value.__reduce__() == before
+
+
+@pytest.mark.parametrize("text", ["2024-01-01", 1])
+def test_epoch_config_applies_to_text_and_non_text(text):
+    with pytest.raises(TypeError, match="cfg="):
+        rstimes.parse_to_epoch(text, cfg=3)
+
+
+def test_preparation_errors_name_options_without_input_notes():
+    for call, field, value in (
+        (Configs().add_tzone, "key", 1), (Configs().set_tzone, "keys", []),
+        (lambda x: rstimes.parse_to_epoch("2024", unit=x), "unit", 1),
+        (lambda x: rstimes.parse_to_epoch("2024", input_unit=x), "input_unit", 1),
+    ):
+        with pytest.raises(TypeError, match=field + "=") as caught:
+            call(value)
+        assert type(caught.value) is TypeError
+        assert not getattr(caught.value, "__notes__", None)
+    for parse_input in (parse, parse_str, rstimes.parse_to_epoch, Pydt.parse):
+        for field in ("strict", "dayfirst", "yearfirst", "isoformat", "ignoretz"):
+            with pytest.raises(TypeError, match=field + "=1") as caught:
+                parse_input("2024", **{field: 1})
+            assert type(caught.value) is TypeError
+            assert "dtobj=" not in str(caught.value)
+            assert "while processing" not in str(getattr(caught.value, "__notes__", []))

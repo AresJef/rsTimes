@@ -8,6 +8,9 @@ import pickle
 import polars as pl
 import pytest
 
+pytestmark = pytest.mark.polars
+
+
 api = importlib.import_module("rstimes._pldt.input")
 MISSING = object()
 

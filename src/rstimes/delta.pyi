@@ -1,4 +1,31 @@
-"""Shift dates, datetimes, and rsTimes columns by calendar or clock adjustments."""
+"""Build immutable calendar and clock shifts with Delta for dates, datetimes, and rsTimes columns.
+
+rstimes.Delta and rstimes.delta.Delta refer to the same class. Choose calendar
+fields (years, quarters, months) for whole-month calendar steps, fixed-ratio
+clock/day fields (weeks through nanoseconds, accepting fractional floats
+combined at fixed ratios at construction) for calendar and wall-clock shifts,
+and singular fields (year through nanosecond) to replace individual components.
+When applied to aware datetimes or columns across a DST transition, Delta
+shifts local wall-clock fields (for example, adding Delta(hours=24) across a
+spring-forward night keeps the same local clock hour). To add elapsed UTC
+instant time instead, add datetime.timedelta on Pddt/Pldt columns (or
+pandas.Timestamp); for aware Python datetime or Pydt scalars, convert to UTC
+first, add datetime.timedelta, and convert back if needed (because Python's
+datetime + timedelta also operates on local wall-clock fields). Use natural
+infix expressions (date + delta, date - delta, delta1 + delta2), apply_many to
+shift an iterable in order, and to_timedelta to convert to a standard
+datetime.timedelta. Only unpickle Delta data from trusted sources.
+
+Examples
+--------
+>>> from datetime import date
+>>> from rstimes import Delta
+>>> date(2024, 1, 31) + Delta(months=1)
+datetime.date(2024, 2, 29)
+>>> delta = Delta(microseconds=-1)
+>>> (delta.days, delta.hours, delta.minutes, delta.seconds, delta.microseconds)
+(-1, 23, 59, 59, 999999)
+"""
 from datetime import date, datetime, timedelta
 from typing import ClassVar, Iterable, TypeVar, overload, SupportsIndex
 import numpy as np
@@ -12,25 +39,57 @@ _FixedAmount = SupportsIndex | float | np.float16 | np.float32 | np.float64
 class Delta:
     """Immutable calendar and clock adjustment for dates, datetimes, and rsTimes columns.
 
-    Plural parameters shift a date or clock by a relative amount (such as
-    months=1 or hours=-2). Singular parameters replace specific fields in the
-    result (such as day=15 or hour=0).
+    Use Delta when you want to add or subtract calendar months/years, shift
+    calendar and local wall-clock fields by exact or fractional fixed-ratio
+    units, or replace specific date and clock fields in one reusable value.
+
+    Three parameter groups cover different kinds of changes:
+
+    - Calendar steps (years, quarters, months): whole integers only (accepts
+      int or objects implementing __index__, read once). Months are calendar
+      steps, never approximated as fixed days, so floats (including 1.0) and
+      booleans raise TypeError.
+    - Fixed-ratio units (weeks, days, hours, minutes, seconds, milliseconds,
+      microseconds, nanoseconds): combined at fixed ratios at construction
+      (1 week = 7 days, 1 day = 24 hours, etc.). Accepts integers (or
+      __index__) and binary floating-point numbers (Python float and supported
+      binary floating-point scalars). Integer amounts stay exact; fractional
+      amounts are combined and rounded once to the nearest nanosecond (ties to
+      even). When applied to a datetime or column, Delta shifts local
+      calendar/wall-clock fields rather than elapsed UTC instant time across
+      DST transitions. For elapsed UTC instant time, use datetime.timedelta
+      directly on Pddt/Pldt columns (or pandas.Timestamp); on aware Python
+      datetime or Pydt scalars, convert to UTC before adding
+      datetime.timedelta and convert back if needed (Python's datetime +
+      timedelta also operates on local wall-clock fields). Booleans, Decimal,
+      Fraction, complex numbers, strings, binary buffers, and objects with only
+      __float__ are rejected.
+    - Field replacements (year, month, day, weekday, hour, minute, second,
+      millisecond, microsecond, nanosecond): integers (or __index__) or None
+      to leave that replacement unset (except setting millisecond or
+      microsecond with nanosecond=None still clears any sub-microsecond tail
+      on the target). Explicit 0 on a clock field sets it to zero. Booleans
+      and floats are rejected.
 
     Parameters
     ----------
     years, quarters, months : int, default 0
-        Calendar units to add or subtract. Require integers (booleans and
-        floats are rejected).
+        Whole calendar units to add or subtract. Accepts int and __index__
+        objects (read once); booleans and floats (including 1.0) raise
+        TypeError.
     weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
-        Fixed-duration units to add or subtract. Integer inputs stay exact;
-        float fractions are combined and rounded once to the nearest
-        nanosecond, with ties to even. Booleans are rejected.
+        Fixed-ratio units to add or subtract. Accepts integers (or
+        __index__) and binary floating-point numbers. Integer inputs stay
+        exact; float fractions are combined and rounded once to the nearest
+        nanosecond, with ties to even. Booleans, Decimal, Fraction, and
+        __float__-only objects are rejected.
     nanoseconds : int | float, keyword-only, default 0
-        Relative nanoseconds combined with the other fixed-duration units.
+        Relative nanoseconds combined with the other fixed-ratio units under
+        the same numeric rules.
     year, month, day : int | None, default None
-        Replace the date's year, month, or day. Must be positive integers when
-        set; values above 9999, 12, or 31 are clamped to those upper bounds.
-        None leaves the field unchanged.
+        Replace the date's year, month, or day. Must be positive integers (or
+        __index__) when set; values above 9999, 12, or 31 are clamped to those
+        upper bounds. None leaves the field unchanged.
     weekday : int | None, default None
         Move the result to a weekday in its ISO week: 0 (Monday) through
         6 (Sunday). None leaves the weekday unchanged.
@@ -62,13 +121,14 @@ class Delta:
     ------
     TypeError
         A numeric argument is a bool, a float is passed to a calendar or
-        absolute field, or an unsupported numeric type is supplied.
+        replacement field, or an unsupported type (such as Decimal, Fraction,
+        str, or a binary buffer) is supplied.
     ValueError
-        A float argument is NaN, or an absolute field is outside its valid
+        A float argument is NaN, or a replacement field is outside its valid
         range.
     OverflowError
-        A numeric value or normalized total exceeds the supported 64-bit
-        range.
+        A float argument is infinite, or a numeric value or normalized total
+        exceeds the supported 64-bit range.
 
     Notes
     -----
@@ -76,6 +136,15 @@ class Delta:
     adds relative calendar and clock amounts second, and adjusts weekday last.
     Moving into a shorter month clamps the day to that month's last day, so
     adding a month and subtracting a month may not return to the start date.
+
+    Prefer natural infix operators (date + delta, delta + date, date - delta,
+    delta1 + delta2, delta1 - delta2). Both + and - follow standard Python
+    NotImplemented negotiation: Delta.__add__, __radd__, __sub__, and __rsub__
+    return NotImplemented for unsupported operands (including NumPy arrays and
+    delta - date; use date - delta instead), and __radd__ / __rsub__ return
+    NotImplemented for another Delta so the left-hand operand controls
+    dispatch. Exceptions from third-party conversions, custom constructors,
+    and callbacks propagate unchanged.
 
     Target precision depends on the operand:
 
@@ -92,12 +161,19 @@ class Delta:
 
     Examples
     --------
-    >>> from datetime import date, datetime
+    >>> from datetime import date
     >>> from rstimes import Delta
     >>> date(2024, 1, 31) + Delta(months=1)
     datetime.date(2024, 2, 29)
     >>> date(2024, 1, 31) + Delta(months=1, day=15)
     datetime.date(2024, 2, 15)
+
+    >>> from rstimes import Delta
+    >>> Delta(hours=1.5)
+    <'Delta' (hours=1, minutes=30)>
+
+    >>> from datetime import datetime
+    >>> from rstimes import Delta
     >>> datetime(2024, 1, 1, microsecond=1) + Delta(nanoseconds=500)
     datetime.datetime(2024, 1, 1, 0, 0, 0, 2)
     >>> (Delta(hour=None).hour is None, Delta(hour=0).hour)
@@ -110,21 +186,26 @@ class Delta:
     def __new__(cls: type[_DeltaT], years: SupportsIndex=0, quarters: SupportsIndex=0, months: SupportsIndex=0, weeks: _FixedAmount=0, days: _FixedAmount=0, hours: _FixedAmount=0, minutes: _FixedAmount=0, seconds: _FixedAmount=0, milliseconds: _FixedAmount=0, microseconds: _FixedAmount=0, year: SupportsIndex | None=None, month: SupportsIndex | None=None, day: SupportsIndex | None=None, weekday: SupportsIndex | None=None, hour: SupportsIndex | None=None, minute: SupportsIndex | None=None, second: SupportsIndex | None=None, millisecond: SupportsIndex | None=None, microsecond: SupportsIndex | None=None, *, nanoseconds: _FixedAmount=0, nanosecond: SupportsIndex | None=None) -> _DeltaT:
         """Allocate and initialize an immutable Delta (or subclass) instance.
 
-        Accepts the same relative and absolute field parameters as Delta(...).
-        All validation and normalization happen here; calling __new__ directly
-        returns a complete instance with no separate empty initialization step.
+        Accepts the same calendar, fixed-ratio, and replacement parameters
+        as Delta(...). All validation and normalization happen here; calling
+        __new__ directly returns a complete instance with no separate empty
+        initialization step.
 
         Parameters
         ----------
         years, quarters, months : int, default 0
-            Calendar units to add or subtract. Booleans and floats are rejected.
+            Whole calendar units to add or subtract. Accepts int and __index__
+            objects (read once); booleans and floats are rejected.
         weeks, days, hours, minutes, seconds, milliseconds, microseconds : int | float, default 0
-            Fixed-duration units to add or subtract. Fractions are rounded once
-            to nanoseconds (ties to even). Booleans are rejected.
+            Fixed-ratio units to add or subtract. Accepts integers (or
+            __index__) and binary floating-point numbers. Fractions are
+            combined and rounded once to nanoseconds (ties to even). Booleans,
+            Decimal, Fraction, and __float__-only objects are rejected.
         nanoseconds : int | float, keyword-only, default 0
-            Relative nanoseconds combined with the other fixed-duration units.
+            Relative nanoseconds combined with the other fixed-ratio units.
         year, month, day : int | None, default None
-            Positive integer replacements clamped to 9999, 12, and 31, or None.
+            Positive integer (or __index__) replacements clamped to 9999, 12,
+            and 31, or None.
         weekday : int | None, default None
             ISO weekday replacement (0=Monday through 6=Sunday), or None.
         hour, minute, second, millisecond : int | None, default None
@@ -145,9 +226,10 @@ class Delta:
             A numeric argument is a bool, a float is passed to an integer-only
             field, or an unsupported numeric type is supplied.
         ValueError
-            A float argument is NaN, or an absolute field is out of range.
+            A float argument is NaN, or a replacement field is out of range.
         OverflowError
-            A numeric value or normalized total exceeds 64-bit storage.
+            A float argument is infinite, or a numeric value or normalized
+            total exceeds 64-bit storage.
         """
         ...
 
@@ -237,7 +319,7 @@ class Delta:
     def to_timedelta(self, start: date | datetime | None=None) -> timedelta:
         """Convert this Delta to a datetime.timedelta, measured from start when needed.
 
-        Call with no arguments when this Delta contains only fixed-duration units
+        Call with no arguments when this Delta contains only fixed-ratio units
         (weeks through nanoseconds). Pass start whenever years, months, or
         absolute field settings are present so the length can be measured from a
         concrete date or timestamp.
@@ -265,7 +347,8 @@ class Delta:
             start is neither None nor a date/datetime instance, or custom
             arithmetic on start does not return a timedelta.
         OverflowError
-            The resulting span exceeds datetime.timedelta's supported range.
+            The adjusted year exceeds the target date range, or the resulting
+            span exceeds datetime.timedelta's supported range.
 
         Notes
         -----
@@ -299,13 +382,16 @@ class Delta:
 
         Each item is evaluated with the same rules, return types, and exceptions
         as value + self, including Python dates, datetimes, timedeltas, Deltas,
-        and supported NumPy scalars.
+        and supported NumPy scalars. Outer strings and binary buffers (bytes,
+        bytearray, memoryview, and their subclasses) are rejected before
+        iteration so characters or bytes are never iterated as date items.
 
         Parameters
         ----------
         values : Iterable[object]
             Iterable of items supporting value + self (for example, a list,
-            tuple, or generator).
+            tuple, or generator). Outer str, bytes, bytearray, and memoryview
+            values are rejected before reading any item.
 
         Returns
         -------
@@ -316,7 +402,8 @@ class Delta:
         Raises
         ------
         TypeError
-            values is not iterable, or an item does not support value + self.
+            values is a str, bytes, bytearray, memoryview (or subclass), or not
+            iterable; or an item does not support value + self.
         ValueError
             An item fails date or NaT validation during value + self.
         OverflowError
@@ -555,7 +642,9 @@ class Delta:
 
     @overload
     def __add__(self, o: _DateT, /) -> _DateT:
-        """Apply this Delta to a Python date or datetime, keeping its concrete type.
+        """Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.
+
+        Apply this Delta to a Python date or datetime, keeping its concrete type.
 
         Replaces absolute fields first, adds relative calendar and clock amounts
         second, and adjusts weekday last. Standard datetime results preserve
@@ -582,10 +671,10 @@ class Delta:
         Raises
         ------
         ValueError
-            o is pandas NaT, or the adjusted date is invalid or outside the
-            target type's year range (such as year 10000 on date/datetime).
+            o is pandas NaT or the adjusted date is invalid.
         OverflowError
-            Internal 64-bit arithmetic overflows before constructing the result.
+            The adjusted year exceeds the target date range, or an intermediate
+            calculation overflows.
 
         Examples
         --------
@@ -598,9 +687,11 @@ class Delta:
 
     @overload
     def __add__(self, o: timedelta | Delta | relativedelta | np.timedelta64, /) -> Delta:
-        """Combine this Delta with another duration into a new Delta.
+        """Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.
 
-        Relative calendar and fixed-duration amounts are added together. When
+        Combine this Delta with another duration into a new Delta.
+
+        Relative calendar and fixed-ratio amounts are added together. When
         both operands set the same absolute field, the right-hand operand wins;
         unset fields on the right keep the left-hand setting.
 
@@ -617,9 +708,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as).
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             The combined relative total exceeds the supported 64-bit range.
@@ -634,7 +724,9 @@ class Delta:
 
     @overload
     def __add__(self, o: np.datetime64, /) -> datetime:
-        """Apply this Delta to a NumPy datetime64 scalar, returning a naive datetime.
+        """Apply this Delta to a date/datetime/NumPy datetime64, or combine it with another duration.
+
+        Apply this Delta to a NumPy datetime64 scalar, returning a naive datetime.
 
         Applies the same order as Python dates (absolute fields, relative
         amounts, then weekday) and rounds the final result once to microseconds
@@ -654,9 +746,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy datetime64 unit (ps, fs, or as).
         ValueError
+            The NumPy datetime64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT or falls outside Python's 1..9999 year range.
         OverflowError
             The intermediate or final date calculation overflows.
@@ -672,11 +763,16 @@ class Delta:
 
     @overload
     def __radd__(self, o: _DateT, /) -> _DateT:
-        """Apply this Delta to a left-hand Python date or datetime (o + self).
+        """Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
 
-        Follows the same application order, precision, and tzinfo/fold rules as
-        __add__ (standard datetime preserves fold; Pydt resolves regional local
-        time via Pydt rules).
+        Apply this Delta to a left-hand Python date or datetime (o + self).
+
+        Prefer the natural infix expression o + delta. Python calls this
+        reflected slot when o.__add__(delta) returns NotImplemented (for
+        example, for datetime.date, datetime.datetime, and Pydt). Follows the
+        same application order, precision, and tzinfo/fold rules as __add__
+        (standard datetime preserves fold; Pydt resolves regional local time
+        via Pydt rules).
 
         Parameters
         ----------
@@ -692,10 +788,10 @@ class Delta:
         Raises
         ------
         ValueError
-            o is pandas NaT, or the adjusted date is invalid or outside the
-            target type's year range (such as year 10000 on date/datetime).
+            o is pandas NaT or the adjusted date is invalid.
         OverflowError
-            Internal 64-bit arithmetic overflows before constructing the result.
+            The adjusted year exceeds the target date range, or an intermediate
+            calculation overflows.
 
         Examples
         --------
@@ -708,7 +804,9 @@ class Delta:
 
     @overload
     def __radd__(self, o: timedelta | relativedelta | np.timedelta64, /) -> Delta:
-        """Combine a left-hand duration with this Delta (o + self) into a new Delta.
+        """Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
+
+        Combine a left-hand duration with this Delta (o + self) into a new Delta.
 
         Relative amounts are added together, and right-hand absolute fields on
         self take precedence over left-hand settings on the same field. In an
@@ -730,9 +828,9 @@ class Delta:
         Raises
         ------
         TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
             NumPy rejects Y/M timedelta64 on the left of a + expression.
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             The combined relative total exceeds the supported 64-bit range.
@@ -748,7 +846,9 @@ class Delta:
 
     @overload
     def __radd__(self, o: np.datetime64, /) -> datetime:
-        """Apply this Delta to a left-hand NumPy datetime64 scalar (o + self).
+        """Apply reflected addition (other + self) to a date, duration, or NumPy scalar.
+
+        Apply this Delta to a left-hand NumPy datetime64 scalar (o + self).
 
         In an expression o + self, NumPy converts coarse datetime64 units
         (Y, M, W, D) to datetime.date before reflected dispatch, returning a
@@ -769,9 +869,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy datetime64 unit (ps, fs, or as).
         ValueError
+            The NumPy datetime64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT or falls outside Python's 1..9999 year range.
         OverflowError
             The intermediate or final date calculation overflows.
@@ -788,9 +887,10 @@ class Delta:
     def __sub__(self, o: timedelta | Delta | relativedelta | np.timedelta64, /) -> Delta:
         """Subtract another duration from this Delta, returning a new base Delta.
 
-        Subtracts the right-hand relative amounts from self. Direct calls with
-        dates, datetimes, or other unsupported operands return NotImplemented
-        (so delta - date raises TypeError; use date - delta instead).
+        Prefer the natural infix expression delta - other. Subtracts the
+        right-hand relative amounts from self. Dates, datetimes, and other
+        unsupported operands return NotImplemented so delta - date raises
+        TypeError; write date - delta instead (handled by __rsub__).
 
         Parameters
         ----------
@@ -807,10 +907,11 @@ class Delta:
         Raises
         ------
         TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
-            the - expression fails after NotImplemented.
+            The - expression fails after NotImplemented (for example,
+            delta - date).
         ValueError
-            o is NaT, or a relativedelta sets weekday or nonzero leapdays.
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as), o is
+            NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             Subtraction or normalization exceeds the supported 64-bit range.
 
@@ -824,12 +925,16 @@ class Delta:
 
     @overload
     def __rsub__(self, o: _DateT, /) -> _DateT:
-        """Subtract this Delta from a left-hand Python date or datetime (o - self).
+        """Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
 
-        Replaces absolute fields first, subtracts relative calendar and clock
-        amounts second, and adjusts weekday last. Standard datetime results
-        preserve tzinfo and fold; Pydt results resolve regional local time via
-        Pydt rules.
+        Subtract this Delta from a left-hand Python date or datetime (o - self).
+
+        Prefer the natural infix expression o - delta. Python calls this
+        reflected slot when o.__sub__(delta) returns NotImplemented. Replaces
+        absolute fields first, subtracts relative calendar and clock amounts
+        second, and adjusts weekday last. Standard datetime results preserve
+        tzinfo and fold; Pydt results resolve regional local time via Pydt
+        rules.
 
         Parameters
         ----------
@@ -845,10 +950,10 @@ class Delta:
         Raises
         ------
         ValueError
-            o is pandas NaT, or the adjusted date is invalid or outside the
-            target type's year range (such as year 10000 on date/datetime).
+            o is pandas NaT or the adjusted date is invalid.
         OverflowError
-            Negating relative fields or internal 64-bit arithmetic overflows.
+            The adjusted year exceeds the target date range, or negation or
+            an intermediate calculation overflows.
 
         Examples
         --------
@@ -861,7 +966,9 @@ class Delta:
 
     @overload
     def __rsub__(self, o: timedelta | relativedelta | np.timedelta64, /) -> Delta:
-        """Subtract this Delta from a left-hand duration (o - self), returning a Delta.
+        """Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
+
+        Subtract this Delta from a left-hand duration (o - self), returning a Delta.
 
         In an expression o - self, NumPy raises TypeError for left-hand
         timedelta64 with calendar units Y or M before reflected dispatch;
@@ -880,9 +987,9 @@ class Delta:
         Raises
         ------
         TypeError
-            o uses an unsupported NumPy timedelta64 unit (ps, fs, or as), or
             NumPy rejects Y/M timedelta64 on the left of a - expression.
         ValueError
+            The NumPy timedelta64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT, or a relativedelta sets weekday or nonzero leapdays.
         OverflowError
             Subtraction or normalization exceeds the supported 64-bit range.
@@ -898,7 +1005,9 @@ class Delta:
 
     @overload
     def __rsub__(self, o: np.datetime64, /) -> datetime:
-        """Subtract this Delta from a left-hand NumPy datetime64 scalar (o - self).
+        """Subtract this Delta from a left-hand date, duration, or NumPy scalar (other - self).
+
+        Subtract this Delta from a left-hand NumPy datetime64 scalar (o - self).
 
         In an expression o - self, NumPy converts coarse datetime64 units
         (Y, M, W, D) to datetime.date before reflected dispatch, returning a
@@ -919,9 +1028,8 @@ class Delta:
 
         Raises
         ------
-        TypeError
-            o uses an unsupported NumPy datetime64 unit (ps, fs, or as).
         ValueError
+            The NumPy datetime64 unit is unsupported (ps, fs, or as).
             o is NumPy NaT or falls outside Python's 1..9999 year range.
         OverflowError
             Negation or date calculation overflows.

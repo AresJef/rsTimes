@@ -10,6 +10,8 @@ import pytest
 from rstimes import Delta, Pldt
 from rstimes.pldt import _restore_pldt as restore
 
+pytestmark = pytest.mark.polars
+
 
 class Business(Pldt):
     __slots__ = ('label', 'unset')

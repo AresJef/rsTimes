@@ -1,10 +1,14 @@
 //! Necessary host timezone protocol shared by explicit Python exits.
-use crate::pydt;
+use crate::epoch::offset_us;
+use crate::interop::datetime_parts as parts;
+use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
+use pyo3::sync::{MutexExt, PyOnceLock};
+use pyo3::types::{PyDateAccess, PyTimeAccess, PyTzInfo};
 use pyo3::types::{
     PyDateTime, PyDelta, PyDict, PyString, PyType, PyWeakrefMethods, PyWeakrefReference,
 };
+use pyo3::{Borrowed, ffi};
 use rstimes_core::zone::policies::{Ambiguous, Nonexistent, Policies};
 use rstimes_core::zone::regional::{Candidates, RegionalZone, Resolved};
 use rstimes_core::zone::temporal_zone::ZoneError;
@@ -26,23 +30,10 @@ pub(crate) fn utc_local<'py>(
             "this dynamic fromutc protocol requires UTC years 1 through 9999",
         ));
     }
-    let carrier = pydt::wall_carrier(py, fields, zone)?;
-    let local = if pydt::is_exact_zoneinfo(zone) {
-        static FROMUTC: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-        let descriptor = crate::python_cache::get_or_prepare(&FROMUTC, py, || {
-            zone.get_type()
-                .getattr("fromutc")
-                .map(Bound::unbind)
-                .map_err(crate::error_context::external)
-        })?;
-        descriptor.bind(py).call1((zone, carrier))
-    } else {
-        zone.call_method1("fromutc", (carrier,))
-    }
-    .map_err(crate::error_context::external)?;
-    let local = local.cast_into::<PyDateTime>()?;
-    let f = pydt::parts(&local);
-    let offset = crate::epoch::offset_us(&pydt::utc_offset(&local)?)?.ok_or_else(|| {
+    let carrier = wall_carrier(py, fields, zone)?;
+    let local = zone_fromutc(zone, &carrier)?.cast_into::<PyDateTime>()?;
+    let f = parts(&local);
+    let offset = crate::epoch::offset_us(&utc_offset(&local)?)?.ok_or_else(|| {
         crate::error_context::value_error("fromutc result has no valid UTC offset")
     })?;
     let ordinal = crate::calendar::checked_ordinal(f[0], f[1], f[2])
@@ -77,7 +68,7 @@ impl<'a, 'py> HostRegion<'a, 'py> {
     pub(crate) fn column(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
-            exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
+            exact_zoneinfo: is_exact_zoneinfo(zone),
             scalar: false,
             latest: Cell::new(None),
         }
@@ -92,7 +83,7 @@ impl<'a, 'py, const CALENDAR: bool> HostRegion<'a, 'py, CALENDAR> {
     pub(crate) fn new_scalar(zone: &'a Bound<'py, PyAny>) -> Self {
         Self {
             zone,
-            exact_zoneinfo: pydt::is_exact_zoneinfo(zone),
+            exact_zoneinfo: is_exact_zoneinfo(zone),
             scalar: true,
             latest: Cell::new(None),
         }
@@ -111,15 +102,12 @@ impl<'a, 'py, const CALENDAR: bool> HostRegion<'a, 'py, CALENDAR> {
                 "this regional tzinfo protocol requires years 1 through 9999; naive and fixed-offset dates retain the full unit range",
             ));
         }
-        Ok((
-            fields,
-            pydt::wall_carrier(self.zone.py(), fields, self.zone)?,
-        ))
+        Ok((fields, wall_carrier(self.zone.py(), fields, self.zone)?))
     }
 
     fn scalar_offsets(&self, wall: i128) -> PyResult<Option<(i64, i64)>> {
         let (_, carrier) = self.carrier(wall)?;
-        let offsets = pydt::regional_offsets(&carrier, self.zone)?;
+        let offsets = regional_offsets(&carrier, self.zone)?;
         self.latest.set(Some(ScalarOffsets {
             wall_us: wall.div_euclid(1000),
             offsets,
@@ -154,11 +142,11 @@ impl<'a, 'py, const CALENDAR: bool> HostRegion<'a, 'py, CALENDAR> {
         // Validate candidates through the already-consumed offsets, without asking
         // utcoffset a second time for the same probe.
         let valid = |offset| -> PyResult<bool> {
-            let back = pydt::roundtrip_offset(carrier, zone, offset)?;
-            Ok(&pydt::parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
+            let back = roundtrip_offset(carrier, zone, offset)?;
+            Ok(&parts(back.cast::<pyo3::types::PyDateTime>()?) == fields)
         };
         let a = valid(before)?;
-        let b = if self.scalar && (before == after || a && pydt::uses_builtin_fromutc(zone)?) {
+        let b = if self.scalar && (before == after || a && uses_builtin_fromutc(zone)?) {
             false
         } else {
             valid(after)?
@@ -226,7 +214,7 @@ impl<const CALENDAR: bool> RegionalZone for HostRegion<'_, '_, CALENDAR> {
     fn candidates(&self, wall: i128) -> PyResult<Candidates> {
         let zone = self.zone;
         let (fields, carrier) = self.carrier(wall)?;
-        if CALENDAR && !self.exact_zoneinfo && !pydt::standard_region(zone)? {
+        if CALENDAR && !self.exact_zoneinfo && !standard_region(zone)? {
             let (offsets, candidates) = Self::custom_calendar_probe(wall, &fields, &carrier, zone)?;
             self.latest.set(Some(ScalarOffsets {
                 wall_us: wall.div_euclid(1000),
@@ -234,7 +222,7 @@ impl<const CALENDAR: bool> RegionalZone for HostRegion<'_, '_, CALENDAR> {
             }));
             return Ok(candidates);
         }
-        let offsets = pydt::regional_offsets(&carrier, zone)?;
+        let offsets = regional_offsets(&carrier, zone)?;
         if self.scalar {
             self.latest.set(Some(ScalarOffsets {
                 wall_us: wall.div_euclid(1000),
@@ -250,7 +238,7 @@ impl<const CALENDAR: bool> RegionalZone for HostRegion<'_, '_, CALENDAR> {
                 ))
             };
         };
-        if CALENDAR || self.exact_zoneinfo || pydt::standard_region(zone)? {
+        if CALENDAR || self.exact_zoneinfo || standard_region(zone)? {
             return Ok(ordered_candidates(wall, before, after));
         }
         self.custom_candidates(wall, before, after, &fields, &carrier)
@@ -272,13 +260,13 @@ impl<const CALENDAR: bool> RegionalZone for HostRegion<'_, '_, CALENDAR> {
                 .get()
                 .is_some_and(|probe| probe.offsets.is_some())
             && !self.exact_zoneinfo
-            && !pydt::standard_region(self.zone)?
+            && !standard_region(self.zone)?
         {
             let (fields, carrier) = self.carrier(selected.wall)?;
             let offset = i64::try_from((selected.wall - selected.instant) / 1000)
                 .map_err(|_| crate::error_context::overflow("regional boundary offset overflow"))?;
-            let back = pydt::roundtrip_offset(&carrier, self.zone, offset)?;
-            if pydt::parts(back.cast::<PyDateTime>()?) != fields {
+            let back = roundtrip_offset(&carrier, self.zone, offset)?;
+            if parts(back.cast::<PyDateTime>()?) != fields {
                 return Err(crate::error_context::value_error(
                     "custom timezone cannot confirm the requested period boundary",
                 ));
@@ -290,7 +278,7 @@ impl<const CALENDAR: bool> RegionalZone for HostRegion<'_, '_, CALENDAR> {
     fn gap_edges(&self, wall: i128, before: i64, after: i64) -> PyResult<(i128, i128)> {
         let us = i64::try_from(wall.div_euclid(1000))
             .map_err(|_| crate::error_context::overflow("regional local date overflow"))?;
-        let (last, first) = pydt::gap_edges(us, after - before, self.zone)?;
+        let (last, first) = gap_edges(us, after - before, self.zone)?;
         Ok(((i128::from(last) + 1) * 1000, i128::from(first) * 1000))
     }
 
@@ -323,6 +311,26 @@ pub(crate) fn decode_policies(
 ) -> PyResult<Policies> {
     let py = ambiguous.py();
     let mut policy = Policies::strict();
+    policy.nonexistent = (|| {
+        if let Ok(text) = nonexistent.cast::<PyString>() {
+            return match crate::error_context::argument_text(text, "nonexistent")? {
+                "raise" => Ok(Nonexistent::Raise),
+                "NaT" => Ok(Nonexistent::Missing),
+                "shift_forward" => Ok(Nonexistent::Forward),
+                "shift_backward" => Ok(Nonexistent::Backward),
+                _ => Err(crate::error_context::value_error(
+                    "nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or one timedelta",
+                )),
+            };
+        }
+        let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
+            crate::error_context::type_error("nonexistent requires a supported policy string or one timedelta")
+        })?;
+        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?
+            .unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(delta));
+        Ok(Nonexistent::Shift)
+    })().map_err(|error| crate::error_context::argument(py, error, entry, "nonexistent", nonexistent))?;
+
     policy.ambiguous = (|| {
         if expression_mask {
             return Ok(Ambiguous::Mask);
@@ -335,7 +343,7 @@ pub(crate) fn decode_policies(
             });
         }
         if let Ok(text) = ambiguous.cast::<PyString>() {
-            return match text.to_str()? {
+            return match crate::error_context::argument_text(text, "ambiguous")? {
                 "raise" => Ok(Ambiguous::Raise),
                 "NaT" => Ok(Ambiguous::Missing),
                 "infer" => Ok(Ambiguous::Infer),
@@ -354,25 +362,6 @@ pub(crate) fn decode_policies(
         Ok(Ambiguous::Mask)
     })().map_err(|error| crate::error_context::argument(py, error, entry, "ambiguous", ambiguous))?;
 
-    policy.nonexistent = (|| {
-        if let Ok(text) = nonexistent.cast::<PyString>() {
-            return match text.to_str()? {
-                "raise" => Ok(Nonexistent::Raise),
-                "NaT" => Ok(Nonexistent::Missing),
-                "shift_forward" => Ok(Nonexistent::Forward),
-                "shift_backward" => Ok(Nonexistent::Backward),
-                _ => Err(crate::error_context::value_error(
-                    "nonexistent must be 'raise', 'NaT', 'shift_forward', 'shift_backward' or one timedelta",
-                )),
-            };
-        }
-        let delta = nonexistent.cast::<PyDelta>().map_err(|_| {
-            crate::error_context::type_error("nonexistent requires a supported policy string or one timedelta")
-        })?;
-        policy.shift_ns = crate::interop::duration_nanoseconds(nonexistent)?
-            .unwrap_or_else(|| crate::numeric_epoch::timedelta_nanoseconds(delta));
-        Ok(Nonexistent::Shift)
-    })().map_err(|error| crate::error_context::argument(py, error, entry, "nonexistent", nonexistent))?;
     Ok(policy)
 }
 
@@ -412,7 +401,8 @@ impl ZoneOrigins {
         let py = value.py();
         let identity = value.as_ptr() as usize;
         let prior = {
-            let entries = self.entries.lock().map_err(|_| {
+            let entries = self.entries.lock_py_attached(py).map_err(|poisoned| {
+                drop(poisoned);
                 crate::error_context::runtime("timezone origin cache lock poisoned")
             })?;
             entries
@@ -438,9 +428,16 @@ impl ZoneOrigins {
         };
         let owner = PyWeakrefReference::new(value)?.unbind();
         let discarded = {
-            let mut entries = self.entries.lock().map_err(|_| {
+            let mut entries = self.entries.lock_py_attached(py).map_err(|poisoned| {
+                drop(poisoned);
                 crate::error_context::runtime("timezone origin cache lock poisoned")
             })?;
+            if entries.len() < 128 && entries.try_reserve(1).is_err() {
+                drop(entries);
+                return Err(pyo3::exceptions::PyMemoryError::new_err(
+                    "timezone origin cache allocation failed",
+                ));
+            }
             let discarded =
                 if let Some(index) = entries.iter().position(|entry| entry.identity == identity) {
                     entries.remove(index)
@@ -449,9 +446,6 @@ impl ZoneOrigins {
                 } else {
                     None
                 };
-            entries.try_reserve(1).map_err(|_| {
-                pyo3::exceptions::PyMemoryError::new_err("timezone origin cache allocation failed")
-            })?;
             entries.push_back(OriginEntry {
                 identity,
                 owner,
@@ -462,6 +456,19 @@ impl ZoneOrigins {
         drop(discarded);
         Ok(named)
     }
+}
+
+/// Only the original exact ZoneInfo type has immutable origin semantics.
+#[pyfunction]
+pub(crate) fn _zoneinfo_is_named(zone: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = zone.py();
+    let Some(base) = zoneinfo_class(py) else {
+        return Ok(false);
+    };
+    if !crate::py_ffi::exact_type(zone, base) {
+        return Ok(false);
+    }
+    zone_origins(py, base)?.named(zone)
 }
 
 /// Prove equivalent named rules for Pddt identity checks.
@@ -512,11 +519,11 @@ fn pddt_named_zone_rules(
 /// The outer option preserves the existing region/non-region distinction.
 /// File zones and real business overrides remain supported by their host path.
 pub(crate) fn reliable_named_key(value: &Bound<'_, PyAny>) -> PyResult<Option<Option<String>>> {
-    if !pydt::is_zoneinfo_instance(value) {
+    if !is_zoneinfo_instance(value) {
         return Ok(None);
     }
     let py = value.py();
-    let base = pydt::zoneinfo_class(py)
+    let base = zoneinfo_class(py)
         .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?;
     static STORAGE_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let storage_type = crate::python_cache::get_or_prepare(&STORAGE_TYPE, py, || {
@@ -530,7 +537,7 @@ pub(crate) fn reliable_named_key(value: &Bound<'_, PyAny>) -> PyResult<Option<Op
     if !pddt_named_zone_rules(value, base, storage_type.bind(py))? {
         return Ok(Some(None));
     }
-    pydt::zoneinfo_key(value)
+    zoneinfo_key(value)
 }
 
 /// Classify one already-read DST return without projecting away sub-us values.
@@ -555,4 +562,653 @@ pub(crate) fn daylight_marker(adjustment: &Bound<'_, PyAny>) -> PyResult<i64> {
         ));
     }
     Ok(i64::from(nanos != 0))
+}
+
+pub(crate) static ZONEINFO: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static ZONEINFO_KEY: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static REGION_OFFSET: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+// Only immutable standard-base descriptors are retained. A mutable child's
+// effective bound methods are still read on every qualification.
+type RegionMethod = (Py<PyAny>, ffi::PyCFunction);
+static REGION_METHODS: PyOnceLock<Option<[RegionMethod; 2]>> = PyOnceLock::new();
+static UTC_REGIONS: PyOnceLock<Vec<Py<PyAny>>> = PyOnceLock::new();
+static TZINFO_FROMUTC: std::sync::OnceLock<ffi::PyCFunction> = std::sync::OnceLock::new();
+
+pub(crate) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::python_cache::get_or_prepare(&ZONEINFO, module.py(), || -> PyResult<_> {
+        Ok(module
+            .py()
+            .import("zoneinfo")?
+            .getattr("ZoneInfo")
+            .map_err(crate::error_context::external)?
+            .cast_into::<PyType>()?
+            .unbind())
+    })?;
+    crate::python_cache::get_or_prepare(&REGION_OFFSET, module.py(), || -> PyResult<_> {
+        let kind = ZONEINFO
+            .get(module.py())
+            .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?;
+        Ok(kind
+            .bind(module.py())
+            .getattr("utcoffset")
+            .map_err(crate::error_context::external)?
+            .unbind())
+    })?;
+    crate::python_cache::get_or_prepare(&ZONEINFO_KEY, module.py(), || -> PyResult<_> {
+        Ok(ZONEINFO
+            .get(module.py())
+            .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?
+            .bind(module.py())
+            .getattr("key")?
+            .unbind())
+    })?;
+    crate::python_cache::get_or_prepare(&UTC_REGIONS, module.py(), || -> PyResult<_> {
+        let class = ZONEINFO
+            .get(module.py())
+            .ok_or_else(|| crate::error_context::runtime("ZoneInfo class is unavailable"))?
+            .bind(module.py());
+        let mut zones = Vec::with_capacity(4);
+        for key in ["UTC", "Etc/UTC", "Etc/GMT", "GMT"] {
+            match class.call1((key,)).map_err(crate::error_context::external) {
+                Ok(zone) => zones.push(zone.unbind()),
+                // Missing tzdata must not prevent naive/fixed-offset use.
+                Err(error) if error.is_instance_of::<PyKeyError>(module.py()) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(zones)
+    })?;
+    let builtin = module
+        .py()
+        .get_type::<PyTzInfo>()
+        .call0()
+        .map_err(crate::error_context::external)?
+        .getattr("fromutc")
+        .map_err(crate::error_context::external)?;
+    // SAFETY: builtin is live. Check its actual C function type before
+    // reading the function pointer through the CPython API.
+    if unsafe { ffi::PyCFunction_Check(builtin.as_ptr()) } == 0 {
+        return Err(crate::error_context::runtime(
+            "tzinfo.fromutc must be a builtin method",
+        ));
+    }
+    // SAFETY: the checked bound C function is still retained by builtin.
+    if let Some(function) = unsafe { ffi::PyCFunction_GetFunction(builtin.as_ptr()) } {
+        let _ = TZINFO_FROMUTC.set(function);
+    }
+    Ok(())
+}
+
+#[inline]
+pub(crate) fn borrowed_timezone<'a, 'py>(
+    value: &'a Bound<'py, PyDateTime>,
+) -> Borrowed<'a, 'py, PyAny> {
+    // SAFETY: a checked immutable datetime owns its stored zone (or None).
+    // The borrow cannot outlive the reference to that datetime.
+    unsafe { Borrowed::from_ptr(value.py(), ffi::PyDateTime_DATE_GET_TZINFO(value.as_ptr())) }
+}
+
+fn from_us(us: i64) -> PyResult<[i64; 7]> {
+    if !(MIN_DATETIME_NS..=MAX_DATETIME_NS).contains(&(i128::from(us) * 1000)) {
+        return Err(crate::error_context::overflow(
+            "result is outside years 1 through 9999",
+        ));
+    }
+    crate::civil::epoch_microsecond_fields_i64(us).map_err(crate::error_context::overflow)
+}
+
+#[inline]
+fn vectorcall<'py, const N: usize>(
+    method: &Bound<'py, PyAny>,
+    args: [&Bound<'py, PyAny>; N],
+) -> PyResult<Bound<'py, PyAny>> {
+    let pointers = args.map(Bound::as_ptr);
+    // SAFETY: caller retains the callable and all N positional arguments through
+    // the call. No keyword or scratch slot is advertised. Adopt the new reference
+    // exactly once, fetching the Python exception on a null result.
+    unsafe {
+        Bound::from_owned_ptr_or_err(
+            method.py(),
+            ffi::PyObject_Vectorcall(method.as_ptr(), pointers.as_ptr(), N, std::ptr::null_mut()),
+        )
+    }
+    .map_err(crate::error_context::external)
+}
+
+pub(crate) fn zone_fromutc<'py>(
+    zone: &Bound<'py, PyAny>,
+    carrier: &Bound<'py, PyDateTime>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = zone.py();
+    if is_exact_zoneinfo(zone) {
+        static FROMUTC: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+        let descriptor = crate::python_cache::get_or_prepare(&FROMUTC, py, || {
+            zone.get_type()
+                .getattr("fromutc")
+                .map(Bound::unbind)
+                .map_err(crate::error_context::external)
+        })?;
+        vectorcall(descriptor.bind(py), [zone, carrier.as_any()])
+    } else {
+        zone.call_method1("fromutc", (carrier,))
+            .map_err(crate::error_context::external)
+    }
+}
+/// Only exact standard ZoneInfo can prove a date-independent offset with None.
+/// CPython's fixed rule is checked once when Configs registers/restores a zone;
+/// custom tzinfo and mutable ZoneInfo subtypes must remain dynamic.
+pub(crate) fn is_zoneinfo_instance(zone: &Bound<'_, PyAny>) -> bool {
+    ZONEINFO.get(zone.py()).is_some_and(|base| {
+        // SAFETY: retained actual types belong to the attached interpreter.
+        unsafe {
+            ffi::PyType_IsSubtype(
+                ffi::Py_TYPE(zone.as_ptr()),
+                base.bind(zone.py()).as_type_ptr(),
+            ) != 0
+        }
+    })
+}
+
+/// Borrow the original retained class for shared native provenance checks.
+pub(crate) fn zoneinfo_class(py: Python<'_>) -> Option<&Bound<'_, PyType>> {
+    ZONEINFO.get(py).map(|base| base.bind(py))
+}
+
+pub(crate) fn is_exact_zoneinfo(zone: &Bound<'_, PyAny>) -> bool {
+    ZONEINFO
+        .get(zone.py())
+        .is_some_and(|base| crate::py_ffi::exact_type(zone, base.bind(zone.py())))
+}
+
+pub(crate) fn fixed_zoneinfo_offset(zone: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
+    let py = zone.py();
+    let Some(base) = ZONEINFO.get(py) else {
+        return Ok(None);
+    };
+    if !crate::py_ffi::exact_type(zone, base.bind(py)) {
+        return Ok(None);
+    }
+    let offset = if let Some(method) = REGION_OFFSET.get(py) {
+        vectorcall(method.bind(py), [zone, py.None().bind(py)])?
+    } else {
+        zone.call_method1(pyo3::intern!(py, "utcoffset"), (py.None(),))
+            .map_err(crate::error_context::external)?
+    };
+    offset_us(&offset)
+}
+
+/// Read a real region's stored key, without a subclass display-property facade.
+/// The outer option distinguishes non-regions; a real unkeyed region stays None.
+pub(crate) fn zoneinfo_key(zone: &Bound<'_, PyAny>) -> PyResult<Option<Option<String>>> {
+    let py = zone.py();
+    let Some(base) = ZONEINFO.get(py) else {
+        return Ok(None);
+    };
+    // SAFETY: both retained base and live input type belong to this interpreter.
+    if unsafe { ffi::PyType_IsSubtype(ffi::Py_TYPE(zone.as_ptr()), base.bind(py).as_type_ptr()) }
+        == 0
+    {
+        return Ok(None);
+    }
+    ZONEINFO_KEY
+        .get(py)
+        .ok_or_else(|| crate::error_context::runtime("ZoneInfo key descriptor is unavailable"))?
+        .bind(py)
+        .call_method1("__get__", (zone, base.bind(py)))
+        .map_err(crate::error_context::external)?
+        .extract::<Option<String>>()
+        .map(Some)
+}
+
+/// Call the stored timezone protocol, bypassing datetime-subclass method overrides.
+pub(crate) fn utc_offset<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    let tz = borrowed_timezone(value);
+    if tz.is_none() {
+        Ok(py.None().into_bound(py))
+    } else if is_exact_zoneinfo(&tz)
+        && let Some(method) = REGION_OFFSET.get(py)
+    {
+        vectorcall(method.bind(py), [&tz, value.as_any()])
+    } else {
+        tz.call_method1(pyo3::intern!(py, "utcoffset"), (value,))
+            .map_err(crate::error_context::external)
+    }
+}
+
+/// Compare the two regional occurrences using builtin carriers only.
+pub(crate) fn regional_offsets(
+    value: &Bound<'_, PyDateTime>,
+    tz: &Bound<'_, PyAny>,
+) -> PyResult<Option<(i64, i64)>> {
+    let opposite = PyDateTime::new_with_fold(
+        value.py(),
+        value.get_year(),
+        value.get_month(),
+        value.get_day(),
+        value.get_hour(),
+        value.get_minute(),
+        value.get_second(),
+        value.get_microsecond(),
+        Some(tz.cast::<PyTzInfo>()?),
+        !value.get_fold(),
+    )?;
+    // Exact standard regions have an immutable public method descriptor. Keep
+    // subclass attribute lookup on its original protocol path.
+    let direct = ZONEINFO
+        .get(value.py())
+        .filter(|kind| crate::py_ffi::exact_type(tz, kind.bind(value.py())))
+        .and_then(|_| REGION_OFFSET.get(value.py()));
+    let read_offset = |dt: &Bound<'_, PyDateTime>| -> PyResult<Option<i64>> {
+        let result = match direct {
+            Some(method) => vectorcall(method.bind(value.py()), [tz, dt.as_any()]),
+            None => utc_offset(dt),
+        }?;
+        offset_us(&result)
+    };
+    let (first, second) = if value.get_fold() {
+        (&opposite, value)
+    } else {
+        (value, &opposite)
+    };
+    let Some(before) = read_offset(first)? else {
+        return Ok(None);
+    };
+    Ok(read_offset(second)?.map(|after| (before, after)))
+}
+
+/// Whether the resolved live method is datetime's default fromutc.
+pub(crate) fn uses_builtin_fromutc(tz: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let method = tz
+        .getattr(pyo3::intern!(tz.py(), "fromutc"))
+        .map_err(crate::error_context::external)?;
+    Ok(builtin_fromutc(tz, &method))
+}
+
+pub(crate) fn builtin_fromutc(tz: &Bound<'_, PyAny>, method: &Bound<'_, PyAny>) -> bool {
+    // SAFETY: only a live, bound C method passes the predicate and receiver test.
+    unsafe {
+        ffi::PyCFunction_Check(method.as_ptr()) != 0
+            && ffi::PyCFunction_GetSelf(method.as_ptr()) == tz.as_ptr()
+            && ffi::PyCFunction_GetFunction(method.as_ptr()).is_some_and(|actual| {
+                TZINFO_FROMUTC
+                    .get()
+                    .is_some_and(|base| std::ptr::fn_addr_eq(actual, *base))
+            })
+    }
+}
+
+/// An unmodified ZoneInfo subtype has the same fold rules as its base. Keep
+/// custom overrides on the protocol path instead of silently replacing them.
+pub(crate) fn standard_region(zone: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let Some(base) = ZONEINFO.get(zone.py()) else {
+        return Ok(false);
+    };
+    let base = base.bind(zone.py());
+    let actual = zone.get_type();
+    if actual.is(base) {
+        return Ok(true);
+    }
+    if !actual.is_subclass(base)? {
+        return Ok(false);
+    }
+    let originals =
+        crate::python_cache::get_or_prepare(&REGION_METHODS, zone.py(), || -> PyResult<_> {
+            // SAFETY: base is a live type. C methods can be reused only while its
+            // public immutable-type flag forbids replacing these definitions.
+            if unsafe { ffi::PyType_HasFeature(base.as_type_ptr(), ffi::Py_TPFLAGS_IMMUTABLETYPE) }
+                == 0
+            {
+                return Ok(None);
+            }
+            let mut methods = Vec::with_capacity(2);
+            for name in [
+                pyo3::intern!(zone.py(), "fromutc"),
+                pyo3::intern!(zone.py(), "utcoffset"),
+            ] {
+                let Some(descriptor) = crate::protocol::method_definition(base, name.to_str()?)?
+                else {
+                    return Ok(None);
+                };
+                // SAFETY: only an exact standard C descriptor can supply reusable
+                // code. A custom descriptor remains on the dynamic protocol path.
+                if unsafe {
+                    ffi::Py_TYPE(descriptor.as_ptr())
+                        != std::ptr::addr_of_mut!(ffi::PyMethodDescr_Type)
+                } {
+                    return Ok(None);
+                }
+                let bound = descriptor
+                    .call_method1("__get__", (zone, &actual))
+                    .map_err(crate::error_context::external)?;
+                // SAFETY: the public predicate proves the accessor's C-function layout.
+                if unsafe { ffi::PyCFunction_Check(bound.as_ptr()) } == 0 {
+                    return Ok(None);
+                }
+                let Some(function) = (unsafe { ffi::PyCFunction_GetFunction(bound.as_ptr()) })
+                else {
+                    return Ok(None);
+                };
+                methods.push((descriptor.unbind(), function));
+            }
+            Ok(methods.try_into().ok())
+        })?;
+    let Some(originals) = originals else {
+        return Ok(false);
+    };
+    for (name, (_, expected)) in [
+        pyo3::intern!(zone.py(), "fromutc"),
+        pyo3::intern!(zone.py(), "utcoffset"),
+    ]
+    .into_iter()
+    .zip(originals)
+    {
+        // Ordinary bound-method lookup is observable: an instance or a dynamic
+        // __getattribute__ can override a method inherited unchanged by its class.
+        let effective = zone.getattr(name).map_err(crate::error_context::external)?;
+        // The builtin C-function family includes CPython's bound C methods;
+        // both forms support these public accessors (neither is a Python hook).
+        // identity of both function and receiver proves the current binding.
+        let original = unsafe {
+            ffi::PyCFunction_Check(effective.as_ptr()) != 0
+                && ffi::PyCFunction_GetSelf(effective.as_ptr()) == zone.as_ptr()
+                && ffi::PyCFunction_GetFunction(effective.as_ptr())
+                    .is_some_and(|function| std::ptr::fn_addr_eq(function, *expected))
+        };
+        if !original {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Reject a regional gap after the caller has already selected its timezone.
+pub(crate) fn validate_regional(dt: &Bound<'_, PyDateTime>, tz: &Bound<'_, PyAny>) -> PyResult<()> {
+    if regional_offsets(dt, tz)?.is_some_and(|(before, after)| after > before) {
+        return Err(crate::error_context::value_error(format!(
+            "local time {:04}-{:02}-{:02} {:02}:{:02}:{:02} does not exist in {}; choose an existing local time. fold selects repeated times only",
+            dt.get_year(),
+            dt.get_month(),
+            dt.get_day(),
+            dt.get_hour(),
+            dt.get_minute(),
+            dt.get_second(),
+            crate::error_context::preview(tz)?
+        )));
+    }
+    Ok(())
+}
+
+/// Strict wall-time validation; None and standard fixed offsets need no work.
+pub(crate) fn normalize_local<'py>(value: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let dt = value.cast::<PyDateTime>()?;
+    let tz = borrowed_timezone(dt);
+    if ordinary_zone(&tz) {
+        return Ok(value);
+    }
+    if standard_region(&tz)? {
+        validate_regional(dt, &tz)?;
+    } else if let Some(back) = roundtrip(dt, &tz)?
+        && parts(back.cast::<PyDateTime>()?) != parts(dt)
+    {
+        return Err(crate::error_context::value_error(
+            "local time does not exist according to tzinfo.fromutc(); choose an existing local time",
+        ));
+    }
+    Ok(value)
+}
+
+/// Native wall-clock microseconds for already validated calendar fields.
+pub(crate) fn wall_us(fields: [i64; 7]) -> i64 {
+    (crate::calendar::ordinal(fields[0], fields[1], fields[2]) - 719_163) * 86_400_000_000
+        + fields[3] * 3_600_000_000
+        + fields[4] * 60_000_000
+        + fields[5] * 1_000_000
+        + fields[6]
+}
+
+/// Create a builtin probe; user subclass construction is reserved for the result.
+pub(crate) fn wall_carrier<'py>(
+    py: Python<'py>,
+    fields: [i64; 7],
+    tz: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDateTime>> {
+    PyDateTime::new_with_fold(
+        py,
+        fields[0] as i32,
+        fields[1] as u8,
+        fields[2] as u8,
+        fields[3] as u8,
+        fields[4] as u8,
+        fields[5] as u8,
+        fields[6] as u32,
+        Some(tz.cast::<PyTzInfo>()?),
+        false,
+    )
+}
+
+/// Change only a builtin probe's fold; its date fields were already validated.
+pub(crate) fn builtin_with_fold<'py>(
+    value: &Bound<'py, PyDateTime>,
+    fold: bool,
+) -> PyResult<Bound<'py, PyDateTime>> {
+    let zone = borrowed_timezone(value).cast::<PyTzInfo>()?;
+    PyDateTime::new_with_fold(
+        value.py(),
+        value.get_year(),
+        value.get_month(),
+        value.get_day(),
+        value.get_hour(),
+        value.get_minute(),
+        value.get_second(),
+        value.get_microsecond(),
+        Some(&zone),
+        fold,
+    )
+}
+
+/// Standard immutable offsets and None never need local-time existence checks.
+#[inline]
+pub(crate) fn ordinary_zone(zone: &Bound<'_, PyAny>) -> bool {
+    if zone.is_none() || crate::date_input::standard_fixed(zone) {
+        return true;
+    }
+    // Keep canonical UTC objects alive: a from_file() object can advertise an
+    // arbitrary key, and key text alone does not prove fixed UTC rules.
+    UTC_REGIONS
+        .get(zone.py())
+        .is_some_and(|zones| zones.iter().any(|known| known.as_ptr() == zone.as_ptr()))
+}
+
+/// Check fold sensitivity directly for immutable standard timezone rules.
+/// The caller must already have proven that the stored datetime fields are real.
+/// Dynamic timezone protocols retain their original replacement path instead.
+pub(crate) fn standard_fold_dependent(value: &Bound<'_, PyDateTime>) -> PyResult<Option<bool>> {
+    let zone = borrowed_timezone(value);
+    if ordinary_zone(&zone) {
+        return Ok(Some(false));
+    }
+    if !standard_region(&zone)? {
+        return Ok(None);
+    }
+    Ok(Some(
+        regional_offsets(value, &zone)?.is_some_and(|(before, after)| before != after),
+    ))
+}
+
+/// Whether native wall fields denote an existing time, using builtin probes.
+pub(crate) fn existing_wall(wall: i64, tz: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let carrier = wall_carrier(tz.py(), from_us(wall)?, tz)?;
+    if standard_region(tz)? {
+        return Ok(regional_offsets(&carrier, tz)?.is_none_or(|(before, after)| after <= before));
+    }
+    Ok(roundtrip(&carrier, tz)?.is_none_or(|back| {
+        back.cast::<PyDateTime>()
+            .is_ok_and(|dt| parts(dt) == parts(&carrier))
+    }))
+}
+
+/// Find the exact valid edges of a missing interval; never assume an hour-long gap.
+pub(crate) fn gap_edges(wall: i64, gap: i64, tz: &Bound<'_, PyAny>) -> PyResult<(i64, i64)> {
+    let mut low = wall
+        .checked_sub(gap)
+        .ok_or_else(|| crate::error_context::overflow("gap boundary overflow"))?;
+    let mut high = wall;
+    if !existing_wall(low, tz)? {
+        return Err(crate::error_context::value_error(
+            "timezone cannot confirm the beginning of a missing interval",
+        ));
+    }
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if existing_wall(middle, tz)? {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let before = low;
+    low = wall;
+    high = wall
+        .checked_add(gap)
+        .ok_or_else(|| crate::error_context::overflow("gap boundary overflow"))?;
+    if !existing_wall(high, tz)? {
+        return Err(crate::error_context::value_error(
+            "timezone cannot confirm the end of a missing interval",
+        ));
+    }
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if existing_wall(middle, tz)? {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    Ok((before, high))
+}
+
+/// Perform one standard fromutc round trip without local-time repair recursion.
+pub(crate) fn roundtrip<'py>(
+    value: &Bound<'py, PyDateTime>,
+    tz: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let Some(offset) = offset_us(&utc_offset(value)?)? else {
+        return Ok(None);
+    };
+    roundtrip_offset(value, tz, offset).map(Some)
+}
+
+/// Round-trip one candidate using its already consumed, validated offset.
+pub(crate) fn roundtrip_offset<'py>(
+    value: &Bound<'py, PyDateTime>,
+    tz: &Bound<'py, PyAny>,
+    offset: i64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let method = tz
+        .getattr(pyo3::intern!(value.py(), "fromutc"))
+        .map_err(crate::error_context::external)?;
+    roundtrip_method(value, tz, offset, &method)
+}
+
+/// Invoke the method retained after offset consumption, without looking it up twice.
+pub(crate) fn roundtrip_method<'py>(
+    value: &Bound<'py, PyDateTime>,
+    tz: &Bound<'py, PyAny>,
+    offset: i64,
+    method: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let fields = from_us(wall_us(parts(value)) - offset)?;
+    // An internal UTC carrier must not invoke a child's public constructor.
+    let carrier = PyDateTime::new_with_fold(
+        value.py(),
+        fields[0] as i32,
+        fields[1] as u8,
+        fields[2] as u8,
+        fields[3] as u8,
+        fields[4] as u8,
+        fields[5] as u8,
+        fields[6] as u32,
+        Some(tz.cast::<PyTzInfo>()?),
+        false,
+    )?;
+    let returned = vectorcall(method, [carrier.as_any()])?;
+    let dt = returned
+        .cast::<PyDateTime>()
+        .map_err(|_| crate::error_context::type_error("tzinfo.fromutc() must return a datetime"))?;
+    if !borrowed_timezone(dt).is(tz) {
+        return Err(crate::error_context::value_error(
+            "tzinfo.fromutc() returned a different timezone",
+        ));
+    }
+    Ok(returned)
+}
+
+type CalendarProbe = (Option<(i64, i64)>, Candidates);
+
+impl<const CALENDAR: bool> HostRegion<'_, '_, CALENDAR> {
+    // Calendar movement observes fold 0 before consulting the opposite fold.
+    #[inline(never)]
+    pub(crate) fn custom_calendar_probe(
+        wall: i128,
+        fields: &[i64; 7],
+        carrier: &Bound<'_, PyDateTime>,
+        zone: &Bound<'_, PyAny>,
+    ) -> PyResult<CalendarProbe> {
+        let Some(before) = offset_us(&utc_offset(carrier)?)? else {
+            return Ok((None, Candidates::One(wall)));
+        };
+        let method = zone
+            .getattr(pyo3::intern!(zone.py(), "fromutc"))
+            .map_err(crate::error_context::external)?;
+        let back = roundtrip_method(carrier, zone, before, &method)?;
+        let back = back.cast::<PyDateTime>()?;
+        let same_wall = &parts(back) == fields;
+        let first = Candidates::One(wall - i128::from(before) * 1000);
+        if same_wall && !back.get_fold() && builtin_fromutc(zone, &method) {
+            return Ok((Some((before, before)), first));
+        }
+
+        let opposite = builtin_with_fold(carrier, true)?;
+        let Some(after) = offset_us(&utc_offset(&opposite)?)? else {
+            return Ok((None, Candidates::One(wall)));
+        };
+        let first_valid = same_wall && offset_us(&utc_offset(back)?)? == Some(before);
+        let offsets = Some((before, after));
+        if first_valid && before == after {
+            return Ok((offsets, first));
+        }
+        let later = roundtrip_offset(&opposite, zone, after)?;
+        let later = later.cast::<PyDateTime>()?;
+        let second_valid =
+            &parts(later) == fields && offset_us(&utc_offset(later)?)? == Some(after);
+        let candidates =
+            custom_candidates_from_validity(wall, before, after, first_valid, second_valid)?;
+        Ok((offsets, candidates))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_origin_is_stable_across_weak_cache_hits() -> PyResult<()> {
+        Python::initialize();
+        Python::attach(|py| {
+            configure(&PyModule::new(py, "_zone_test")?)?;
+            let class = py.import("zoneinfo")?.getattr("ZoneInfo")?;
+            let utc = class.call1(("UTC",))?;
+            let owner = PyWeakrefReference::new(&utc)?;
+            assert!(_zoneinfo_is_named(&utc)?);
+            assert!(_zoneinfo_is_named(&utc)?);
+            assert!(!_zoneinfo_is_named(&py.None().into_bound(py))?);
+            let file = py.eval(c"__import__('io').BytesIO(b'TZif' + bytes(35) + b'\\x01\\0\\0\\0\\x04' + bytes(6) + b'UTC\\0')", None, None)?;
+            let from_file = class.call_method1("from_file", (file, "UTC"))?;
+            assert!(!_zoneinfo_is_named(&from_file)?);
+            assert!(!_zoneinfo_is_named(&from_file)?);
+            assert!(owner.upgrade().is_some());
+            Ok(())
+        })
+    }
 }

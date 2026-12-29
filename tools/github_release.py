@@ -10,6 +10,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from urllib.parse import quote
+
+if __name__ == "__main__" and (not __debug__ or os.environ.get("PYTHONOPTIMIZE")):
+    raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
@@ -20,14 +24,14 @@ finally:
 
 def gh(*args):
     """Run the authenticated GitHub CLI without exposing its credentials."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     return subprocess.check_output(["gh", *args], text=True)
 
 
 def api(path, missing_ok=False):
     """Read GitHub JSON; only a real404 may mean an absent release."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     result = subprocess.run(["gh", "api", path], text=True, capture_output=True, check=False)
     if result.returncode:
@@ -37,9 +41,44 @@ def api(path, missing_ok=False):
     return json.loads(result.stdout)
 
 
+def api_paginated(path):
+    """Retain page boundaries for total-count and completeness checks."""
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    pages = json.loads(gh("api", "--hostname", "github.com", "--method", "GET",
+                          "--paginate", "--slurp", path))
+    if not isinstance(pages, list) or not pages:
+        raise AssertionError(f"Missing API pages for {path}")
+    return pages
+
+
+def check_pre_write_drift(repo, tag, expected_tag_object_sha, expected_ci_run_id,
+                          expected_ci_attempt, expected_source_commit, *, api_get=api):
+    """Re-read both mutable references immediately before publication."""
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+        raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
+    root = f"repos/{repo}"
+    reference = api_get(f"{root}/git/ref/tags/{quote(tag, safe='')}")
+    if (not reference or reference["object"]["type"] != "tag"
+            or reference["object"]["sha"] != expected_tag_object_sha):
+        raise AssertionError("Annotated tag reference changed")
+    annotated = api_get(f"{root}/git/tags/{expected_tag_object_sha}")
+    if (not annotated or annotated["object"]["type"] != "commit"
+            or annotated["object"]["sha"] != expected_source_commit):
+        raise AssertionError("Annotated tag target changed")
+    run = api_get(f"{root}/actions/runs/{expected_ci_run_id}")
+    if (not run or type(run.get("id")) is not int or run["id"] != expected_ci_run_id
+            or type(run.get("run_attempt")) is not int or run["run_attempt"] != expected_ci_attempt
+            or run["status"] != "completed" or run["conclusion"] != "success"
+            or run["head_sha"] != expected_source_commit
+            or run["path"] != ".github/workflows/ci.yml" or run["head_branch"] != "main"):
+        raise AssertionError("Certified CI run changed")
+    return run
+
+
 def verify_remote_files(repository, tag, expected, names):
     """Download existing uploaded assets and compare their actual SHA256 bytes."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     if not names:
         return
@@ -55,7 +94,7 @@ def verify_remote_files(repository, tag, expected, names):
 
 def verify_release_metadata(release, tag, version, prerelease, notes):
     """Require the expected release state before any asset upload or receipt."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     if not (release["tag_name"] == tag and release["name"] == "rsTimes " + version):
         raise AssertionError()
@@ -67,7 +106,7 @@ def verify_release_metadata(release, tag, version, prerelease, notes):
 
 def main():
     """Create or finish the approved tag release, preserving the tested bundle."""
-    if not __debug__:
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
         raise RuntimeError("Release checks require assertions enabled. Disable -O and PYTHONOPTIMIZE.")
     if os.environ["GITHUB_REF_TYPE"] != "tag":
         raise AssertionError()
@@ -87,6 +126,20 @@ def main():
         raise AssertionError()
     if not (annotated["object"]["sha"] == certificate["source_commit"] == os.environ["GITHUB_SHA"]):
         raise AssertionError()
+    expected = {
+        "EXPECTED_TAG_OBJECT_SHA": reference["object"]["sha"],
+        "EXPECTED_CI_RUN_ID": str(certificate["ci_run_id"]),
+        "EXPECTED_CI_ATTEMPT": str(certificate["ci_attempt"]),
+        "EXPECTED_SOURCE_COMMIT": certificate["source_commit"],
+        "EXPECTED_MANIFEST_SHA256": certificate["manifest_sha256"],
+    }
+    if any(os.environ.get(key) != value for key, value in expected.items()):
+        raise AssertionError("Publication inputs differ from the authorized bundle")
+
+    def recheck():
+        check_pre_write_drift(repository, tag, reference["object"]["sha"], certificate["ci_run_id"],
+                              certificate["ci_attempt"], certificate["source_commit"], api_get=api)
+
     manifest = verify_bundle(bundle, certificate)
     version = manifest["version"]
     notes_file = Path("docs/releases") / (tag + ".md")
@@ -120,6 +173,7 @@ def main():
             arguments.append("--prerelease")
         else:
             arguments.append("--latest")
+        recheck()
         gh(*arguments, *(str(path) for path in files.values()))
     else:
         verify_release_metadata(release, tag, version, manifest["is_prerelease"], notes)
@@ -129,6 +183,7 @@ def main():
         verify_remote_files(repository, tag, expected, present)
         missing = files.keys() - present
         if missing:
+            recheck()
             gh("release", "upload", tag, "--repo", repository, *(str(files[name]) for name in sorted(missing)))
     release = api(endpoint)
     if release is None:

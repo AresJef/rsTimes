@@ -4,6 +4,8 @@ from datetime import date, datetime, timezone
 import pytest
 from rstimes import Delta, Pydt
 
+pytestmark = pytest.mark.core
+
 
 @pytest.mark.parametrize("name", ("business", "\ud800", "tail\udfff", "\U0010ffff"))
 @pytest.mark.parametrize("role", ("hash_none", "only_ne", "rebound"))
@@ -131,6 +133,7 @@ def test_pydt_and_timestamp_keep_their_own_final_precision_and_capacity():
     assert result.tzinfo is timezone.utc and result.fold == source.fold
 
 
+@pytest.mark.pandas
 def test_timestamp_retains_native_nanoseconds_through_its_public_replacement():
     pd = pytest.importorskip("pandas")
     timestamp = pd.Timestamp("2024-01-31T12:34:56.123456789", tz="UTC")

@@ -33,6 +33,8 @@ pub struct Failure {
     pub message: Cow<'static, str>,
     /// Zero-based failing row, when available.
     pub row: Option<usize>,
+    /// Bounded, already quoted input for a failing row.
+    pub preview: Option<String>,
     tick: Option<TickError>,
 }
 impl Failure {
@@ -42,12 +44,18 @@ impl Failure {
             kind,
             message: Cow::Owned(message.into()),
             row: None,
+            preview: None,
             tick: None,
         }
     }
     /// Attach the zero-based row index to this failure.
     pub fn at(mut self, row: usize) -> Self {
         self.row = Some(row);
+        self
+    }
+    /// Attach a bounded native text preview without duplicating the row.
+    pub fn with_preview(mut self, preview: String) -> Self {
+        self.preview = Some(preview);
         self
     }
     /// The tick projection failure, if this error carries one.
@@ -60,13 +68,17 @@ impl Failure {
     }
     /// Map the native failure with the public parameter name.
     pub fn polars_parameter(self, entry: &str, parameter: Option<&str>) -> PolarsError {
-        let location = self
-            .row
-            .map_or_else(String::new, |row| format!("batch item {row}: "));
+        let location = self.row.map_or_else(String::new, |row| match self.preview {
+            Some(preview) => format!("batch item {row} (input {preview}): "),
+            None => format!("batch item {row}: "),
+        });
         if let Some(parameter) = parameter {
-            polars_err!(ComputeError:"{}: {}{}: {}",entry,location,parameter,self.message)
+            super::wire::plan_error(
+                entry,
+                format_args!("{location}{parameter}: {}", self.message),
+            )
         } else {
-            polars_err!(ComputeError:"{}: {}{}",entry,location,self.message)
+            super::wire::plan_error(entry, format_args!("{location}{}", self.message))
         }
     }
 }
@@ -108,6 +120,7 @@ pub fn tick_error(error: TickError, row: usize) -> Failure {
         kind,
         message: Cow::Borrowed(message),
         row: Some(row),
+        preview: None,
         tick: Some(error),
     }
 }
@@ -179,7 +192,51 @@ pub struct Rows {
     common: Option<usize>,
     conflict: Option<usize>,
 }
+pub(crate) fn reserved<T>(len: usize) -> Result<Vec<T>, Failure> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(len)
+        .map_err(|_| Failure::new(Kind::Memory, "cannot allocate column buffer"))?;
+    Ok(values)
+}
+
+pub(crate) fn pending_rows(
+    len: usize,
+) -> Result<Vec<Option<crate::local_infer::Pending>>, Failure> {
+    let mut pending = reserved(len)?;
+    pending.resize(len, None);
+    Ok(pending)
+}
+
+pub(crate) fn null_dates(
+    name: PlSmallStr,
+    len: usize,
+    unit: Unit,
+    zone: Option<&str>,
+) -> Result<Series, Failure> {
+    let zone = TimeZone::opt_try_new(zone)
+        .map_err(|error| Failure::new(Kind::Value, error.to_string()))?;
+    Rows::check_repeat_size(len)?;
+    Ok(Series::full_null(
+        name,
+        len,
+        &DataType::Datetime(super::input::resolution(unit), zone),
+    ))
+}
+
 impl Rows {
+    pub(crate) fn numeric(
+        values: Vec<Option<i128>>,
+        unit: Unit,
+        instant: bool,
+    ) -> Result<Self, Failure> {
+        let mut rows = Self::new(unit);
+        rows.sources = reserved(values.len())?;
+        rows.sources
+            .resize(values.len(), Source { zone: 0, instant });
+        rows.values = values;
+        Ok(rows)
+    }
     /// Create the prepared value from its native inputs.
     pub fn new(unit: Unit) -> Self {
         Self {
@@ -218,10 +275,10 @@ impl Rows {
             ));
         }
         self.values
-            .try_reserve(additional)
+            .try_reserve_exact(additional)
             .map_err(|_| Failure::new(Kind::Memory, "cannot allocate the date column"))?;
         self.sources
-            .try_reserve(additional)
+            .try_reserve_exact(additional)
             .map_err(|_| Failure::new(Kind::Memory, "cannot allocate date source metadata"))?;
         Ok(())
     }
@@ -253,10 +310,10 @@ impl Rows {
 
     fn expand(&mut self, size: usize) -> Result<(), Failure> {
         self.values
-            .try_reserve(size.saturating_sub(1))
+            .try_reserve_exact(size.saturating_sub(1))
             .map_err(|_| Failure::new(Kind::Memory, "cannot reserve the requested date column"))?;
         self.sources
-            .try_reserve(size.saturating_sub(1))
+            .try_reserve_exact(size.saturating_sub(1))
             .map_err(|_| {
                 Failure::new(
                     Kind::Memory,
@@ -342,22 +399,15 @@ impl Rows {
         truncated: bool,
     ) -> Result<Series, Failure> {
         let unit = requested.unwrap_or(self.unit.max(Unit::Millisecond));
+        policy.check_len(self.broadcast.unwrap_or(self.values.len()))?;
         let mut count = None;
         if let Some(size) = self.broadcast {
-            let fixed = self.zones.iter().all(|zone| match zone {
-                SourceZone::Region(zone) => zone.fixed_seconds().is_some(),
-                _ => true,
-            });
-            if policy.is_scalar()
-                && fixed
-                && target.is_none_or(|zone| zone.fixed_seconds().is_some())
-            {
+            if policy.is_scalar() {
                 count = Some(size);
             } else {
                 self.expand(size)?;
             }
         }
-        policy.check_len(self.values.len())?;
         let output_zone = if let Some(target) = target {
             Some(target.key().to_owned())
         } else {
@@ -401,7 +451,7 @@ impl Rows {
                             }
                     });
             let mut pending = if needs_infer {
-                vec![None; self.values.len()]
+                pending_rows(self.values.len())?
             } else {
                 Vec::new()
             };
@@ -425,6 +475,7 @@ impl Rows {
             }
             policy.complete(&mut self.values, &pending)?;
         }
+        drop(self.sources);
         let output = if let Some(size) = count {
             let tick = self.values[0]
                 .map(|value| {
@@ -510,6 +561,60 @@ pub(crate) fn read_strings(
         start += chunk.len();
     }
     Ok(())
+}
+
+// Only callers that prove a valid input always yields a valid result may
+// select Dense. Keep a nullable builder for missing inputs.
+pub(super) enum NumericOutput<T: PolarsNumericType> {
+    Dense(PlSmallStr, Vec<T::Native>),
+    Nullable(PrimitiveChunkedBuilder<T>),
+}
+
+impl<T: PolarsNumericType> NumericOutput<T> {
+    pub(super) fn new(name: PlSmallStr, len: usize, dense: bool) -> Self {
+        if dense {
+            Self::Dense(name, Vec::with_capacity(len))
+        } else {
+            Self::Nullable(PrimitiveChunkedBuilder::new(name, len))
+        }
+    }
+
+    #[inline]
+    pub(super) fn append_value(&mut self, value: T::Native) {
+        match self {
+            Self::Dense(_, values) => values.push(value),
+            Self::Nullable(builder) => builder.append_value(value),
+        }
+    }
+
+    pub(super) fn append_null(&mut self) {
+        match self {
+            Self::Nullable(builder) => builder.append_null(),
+            Self::Dense(name, values) => {
+                // Fail safe if a future operation introduces missing results.
+                let mut builder = PrimitiveChunkedBuilder::new(name.clone(), values.capacity());
+                for &value in values.iter() {
+                    builder.append_value(value);
+                }
+                builder.append_null();
+                *self = Self::Nullable(builder);
+            }
+        }
+    }
+
+    pub(super) fn append_option(&mut self, value: Option<T::Native>) {
+        match value {
+            Some(value) => self.append_value(value),
+            None => self.append_null(),
+        }
+    }
+
+    pub(super) fn finish(self) -> ChunkedArray<T> {
+        match self {
+            Self::Dense(name, values) => ChunkedArray::from_vec(name, values),
+            Self::Nullable(builder) => builder.finish(),
+        }
+    }
 }
 
 #[cfg(test)]

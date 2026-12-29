@@ -7,6 +7,8 @@ import pytest
 
 from rstimes import parse_to_float, parse_to_integer
 
+pytestmark = pytest.mark.core
+
 
 def bits(value):
     return struct.pack("!d", value)

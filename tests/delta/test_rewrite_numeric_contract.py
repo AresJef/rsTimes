@@ -9,6 +9,8 @@ import pytest
 
 from rstimes import Delta
 
+pytestmark = pytest.mark.dateutil
+
 
 @pytest.mark.parametrize("field", ["years", "quarters", "months"])
 @pytest.mark.parametrize("value", [1.0, np.float32(1.0), "1", Decimal(1)])
@@ -137,7 +139,7 @@ def test_non_decimal_float_storage_is_preserved_through_import_and_bulk(kind):
     (lambda: Delta(days=1) + datetime(9999, 12, 31).date(), "Delta.__add__"),
 ])
 def test_date_failure_names_the_actual_arithmetic_direction(operation, entry):
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(OverflowError) as caught:
         operation()
     detail = str(caught.value) + " " + " ".join(getattr(caught.value, "__notes__", ()))
     assert entry in detail

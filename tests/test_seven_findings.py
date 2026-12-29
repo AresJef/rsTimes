@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 from rstimes import Configs, Delta, Pydt, parse, parse_str, parse_to_epoch
 
+pytestmark = pytest.mark.core
+
 
 def test_config_callback_uses_input_snapshot():
     cfg = Configs()

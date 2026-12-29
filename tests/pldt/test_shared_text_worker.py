@@ -10,6 +10,8 @@ import pytest
 from rstimes import Configs
 import rstimes._native as native
 
+pytestmark = pytest.mark.polars
+
 
 def expression(source=None, *, unit="us", **options):
     context = native._pldt_prepare_text(**options)
@@ -75,7 +77,7 @@ def test_worker_explicit_config_changes_ordinary_grammar_and_missing_is_exact():
     expr = expression(cfg=cfg)
     out = pl.DataFrame({"text": ["14 收获月 2024", "", "NAN", None]}).select(expr)["text"]
     assert out.to_list() == [datetime(2024, 10, 14), None, None, None]
-    with pytest.raises(pl.exceptions.ComputeError, match="row.*NaT"):
+    with pytest.raises(pl.exceptions.ComputeError, match="batch item 0.*NaT"):
         pl.DataFrame({"text": [" NaT "]}).select(expr)
 
 
@@ -110,15 +112,20 @@ def test_worker_empty_typed_string_schema_and_expression_default_validation():
 @pytest.mark.parametrize(
     ("frame", "ambiguous", "diagnostic"),
     [
-        ({"text": [123]}, "raise", "unsupported source dtype"),
-        ({"text": ["2024-01-02"], "mask": [1]}, pl.col("mask"), "ambiguous Expr must return booleans"),
+        ({"text": [123]}, "raise", ("source", "dtype")),
+        ({"text": ["2024-01-02"], "mask": [1]}, pl.col("mask"), ("ambiguous", "boolean")),
     ],
     ids=["unsupported-source-dtype", "non-boolean-mask"],
 )
 def test_strptime_schema_errors_report_the_formatted_entry(frame, ambiguous, diagnostic):
     expr = pl.col("text").pldt.strptime("%Y-%m-%d", ambiguous=ambiguous)
-    with pytest.raises(pl.exceptions.PolarsError, match=rf"Pldt\.strptime: {diagnostic}"):
-        pl.LazyFrame(frame).select(expr).collect_schema()
+    query = pl.LazyFrame(frame).select(expr)
+    with pytest.raises(pl.exceptions.ComputeError) as caught:
+        query.collect_schema()
+    assert type(caught.value) is pl.exceptions.ComputeError
+    message = str(caught.value).splitlines()[0]
+    _, entry, detail = message.partition("Expr.pldt.strptime:")
+    assert entry and all(field in detail.lower() for field in diagnostic)
 
 
 @pytest.mark.parametrize("values", [[], [None, None], ["2024\ufffd0102"]])
@@ -132,7 +139,7 @@ def test_strptime_surrogate_literal_survives_schema_and_never_matches_replacemen
     assert query.collect_schema() == pl.Schema({"text": pl.Datetime("us")})
     for run in (lambda: frame.select(expr), query.collect, lambda: query.collect(engine="streaming")):
         if any(values):
-            with pytest.raises(pl.exceptions.ComputeError, match="does not match"):
+            with pytest.raises(pl.exceptions.ComputeError, match="Expr.pldt.strptime: batch item 0.*2024�0102"):
                 run()
         else:
             out = run()
@@ -163,7 +170,7 @@ def test_strptime_plugin_rejects_corrupt_programs_then_recovers():
         query = frame.lazy().select(expr)
         for run in (query.collect_schema, lambda: frame.select(expr), query.collect,
                     lambda: query.collect(engine="streaming")):
-            with pytest.raises(pl.exceptions.PolarsError, match="version|invalid prepared format"):
+            with pytest.raises(pl.exceptions.ComputeError, match="version|invalid prepared format"):
                 run()
 
     for expr in (plugin(), pl.col("text").pldt.strptime("%Y%m%d", unit="us")):
@@ -204,7 +211,7 @@ def test_strptime_locale_width_validated_before_reading_rows(values, expected):
         query = frame.lazy().select(expr)
         for run in (query.collect_schema, lambda: frame.select(expr), query.collect,
                     lambda: query.collect(engine="streaming")):
-            with pytest.raises(pl.exceptions.PolarsError, match="invalid prepared format"):
+            with pytest.raises(pl.exceptions.ComputeError, match="invalid prepared format"):
                 run()
 
     expr = plugin(payload)

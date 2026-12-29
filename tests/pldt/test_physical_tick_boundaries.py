@@ -1,6 +1,9 @@
 """Independent public answers for native physical tick traversal and exits."""
 import pytest
 
+pytestmark = pytest.mark.polars
+
+
 pl = pytest.importorskip("polars")
 from rstimes import Pldt
 

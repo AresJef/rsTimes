@@ -2,6 +2,8 @@
 import numpy as np
 import pytest
 
+pytestmark = [pytest.mark.pandas, pytest.mark.polars]
+
 
 @pytest.fixture(params=["pddt", "pldt"])
 def host(request):

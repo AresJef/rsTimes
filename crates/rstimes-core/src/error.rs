@@ -65,7 +65,13 @@ pub fn native_text_preview(value: &str, quote: char) -> String {
             .into_iter()
             .chain(escape)
     };
-    let truncated = value.chars().flat_map(escaped).nth(LIMIT - 2).is_some();
+    let truncated = value.chars().nth(96).is_some()
+        || value
+            .chars()
+            .take(96)
+            .flat_map(escaped)
+            .nth(LIMIT - 2)
+            .is_some();
     let suffix = if truncated {
         format!("... (length {})", value.chars().count())
     } else {
@@ -74,7 +80,7 @@ pub fn native_text_preview(value: &str, quote: char) -> String {
     let mut remaining = LIMIT - 2 - suffix.len();
     let mut out = String::new();
     out.push(quote);
-    for ch in value.chars() {
+    for ch in value.chars().take(96) {
         let escaped = escaped(ch);
         let width = escaped.clone().count();
         if width > remaining {

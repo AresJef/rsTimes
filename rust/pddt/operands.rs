@@ -1,6 +1,8 @@
 //! Once-read real temporal operands, kept native until one final result container.
 use super::arguments::Column;
+use super::buffer::{InputBytes, OwnedTicks};
 use super::common::{pack, pack_error, pack_tick};
+use super::validity::TemporalValidity;
 use crate::delta::Delta;
 use crate::epoch::{Unit, Zone};
 use crate::opcodes as op;
@@ -14,8 +16,14 @@ pub(super) struct Operand(Prepared);
 
 enum Prepared {
     General(General),
-    // Keep native spans compact. A full Value also reserves space for Delta.
-    Duration { ticks: Vec<Option<i64>>, unit: Unit },
+    Native {
+        ticks: OwnedTicks,
+        // Some(empty) denotes independent all-valid storage, not NaT sentinels.
+        all_valid: bool,
+        scale: i64,
+        unit: Unit,
+        date_domain: Option<bool>,
+    },
 }
 
 struct General {
@@ -29,7 +37,10 @@ struct General {
 impl Operand {
     #[getter]
     fn date(&self) -> bool {
-        matches!(&self.0, Prepared::General(value) if value.kind == op::OPERAND_DATE)
+        match &self.0 {
+            Prepared::General(value) => value.kind == op::OPERAND_DATE,
+            Prepared::Native { date_domain, .. } => date_domain.is_some(),
+        }
     }
 }
 impl General {
@@ -40,15 +51,6 @@ impl General {
         }
     }
 }
-fn kind(v: &Value) -> u8 {
-    match v {
-        Value::Delta(_) => op::OPERAND_DELTA,
-        Value::Span(_) => op::OPERAND_SPAN,
-        Value::Date(_, _) => op::OPERAND_DATE,
-        Value::Missing(kind) => *kind,
-    }
-}
-
 #[pyfunction]
 fn _pddt_duration(source: pyo3_polars::PySeries, dates: &Bound<'_, PyAny>) -> PyResult<Operand> {
     let series = source.0;
@@ -57,20 +59,48 @@ fn _pddt_duration(source: pyo3_polars::PySeries, dates: &Bound<'_, PyAny>) -> Py
             "expected a Duration column",
         ));
     };
-    let ticks = rstimes_polars::arithmetic::duration_ticks(&series)
-        .map_err(|error| crate::error_context::type_error(error.message.into_owned()))?
-        .iter()
-        .collect::<Vec<_>>();
+    let py = dates.py();
+    let spans = rstimes_polars::arithmetic::duration_ticks(&series)
+        .map_err(|error| crate::error_context::type_error(error.message.into_owned()))?;
+    let size = spans
+        .len()
+        .checked_mul(8)
+        .ok_or_else(|| crate::error_context::overflow("duration array is too large"))?;
+    let mut mask = None;
+    let ticks = PyBytes::new_with(py, size, |output| {
+        let rows = output.as_chunks_mut::<8>().0;
+        if spans.null_count() == 0 {
+            for (row, tick) in rows.iter_mut().zip(spans.into_no_null_iter()) {
+                *row = tick.to_ne_bytes();
+            }
+        } else {
+            mask = Some(
+                PyBytes::new_with(py, spans.len(), |missing| {
+                    for ((row, flag), tick) in rows.iter_mut().zip(missing).zip(spans.iter()) {
+                        *flag = u8::from(tick.is_none());
+                        *row = tick.unwrap_or_default().to_ne_bytes();
+                    }
+                    Ok(())
+                })?
+                .unbind(),
+            );
+        }
+        Ok(())
+    })?;
     // A Pddt subclass may mutate an external duration alias in __len__.
     // Finish reading all physical values and validity before that callback.
-    if ticks.len() != dates.len()? {
+    if spans.len() != dates.len()? {
         return Err(crate::error_context::value_error(
             "operand column length must equal source length",
         ));
     }
-    Ok(Operand(Prepared::Duration {
-        ticks,
-        unit: rstimes_polars::input::epoch_unit(*unit),
+    let unit = rstimes_polars::input::epoch_unit(*unit);
+    Ok(Operand(Prepared::Native {
+        all_valid: mask.is_none(),
+        ticks: OwnedTicks::new(ticks.extract()?, mask)?,
+        scale: unit.nanos() as i64,
+        unit,
+        date_domain: None,
     }))
 }
 
@@ -87,17 +117,17 @@ fn _pddt_operand<'py>(
     entry: &str,
     subtract: bool,
     reflected: bool,
-    buffer: Option<super::buffer::InputBytes<'py>>,
+    buffer: Option<InputBytes<'py>>,
     storage: Option<&str>,
     source: Option<&str>,
     multiplier: i32,
     source_zone: Option<&Bound<'_, PyAny>>,
-    mask: Option<&[u8]>,
+    mask: Option<&Bound<'py, PyBytes>>,
 ) -> PyResult<Option<Operand>> {
     let py = data.py();
     let mut unit = Unit::Second;
-    if let Some(bytes) = &buffer {
-        let bytes = bytes.as_slice()?;
+    if let Some(buffer) = buffer {
+        let bytes = buffer.as_slice()?;
         if bytes.len() % 8 != 0 {
             return Err(crate::error_context::runtime("invalid operand buffer"));
         }
@@ -106,7 +136,7 @@ fn _pddt_operand<'py>(
                 "operand column length must equal source length",
             ));
         }
-        let validity = super::validity::TemporalValidity::new(mask, length)?;
+        let validity = TemporalValidity::new(mask.map(|v| v.as_bytes()), length)?;
         let code = numpy_code(source.unwrap_or(""))?;
         unit = super::prepare::scalar_unit(code)?;
         let date_domain = (storage == Some("M")).then(|| source_zone.is_some_and(|v| !v.is_none()));
@@ -118,11 +148,25 @@ fn _pddt_operand<'py>(
         // Compute a fixed column's scale once. A product of two i64 values
         // always fits i128. Calendar units, larger scales and invalid
         // multipliers retain the original decoder at the first valid row.
-        let date_scale = date_domain
-            .and_then(|_| crate::numpy_scalar::duration_scale(code))
-            .filter(|_| multiplier > 0)
-            .and_then(|scale| i64::try_from(scale * i128::from(multiplier)).ok());
-        let mut values = Vec::with_capacity(length);
+        let scale = if date_domain.is_some() {
+            crate::numpy_scalar::duration_scale(code)
+                .filter(|_| multiplier > 0)
+                .map(|scale| scale * i128::from(multiplier))
+        } else {
+            Some(duration_scale)
+        };
+        if let Some(scale) = scale.and_then(|value| i64::try_from(value).ok()) {
+            let all_valid = mask.is_some_and(|v| v.as_bytes().is_empty());
+            let owner = mask.filter(|_| !all_valid).map(|v| v.clone().unbind());
+            return Ok(Some(Operand(Prepared::Native {
+                ticks: OwnedTicks::new(buffer, owner)?,
+                all_valid,
+                scale,
+                unit,
+                date_domain,
+            })));
+        }
+        let mut values = super::common::vector(length)?;
         for (i, bytes) in bytes.as_chunks::<8>().0.iter().enumerate() {
             let raw: [u8; 8] = *bytes;
             let ticks = i64::from_ne_bytes(raw);
@@ -130,10 +174,7 @@ fn _pddt_operand<'py>(
                 if validity.missing(i, ticks) {
                     Value::Missing(op::OPERAND_DATE)
                 } else {
-                    let nanos = match date_scale {
-                        Some(scale) => i128::from(ticks) * i128::from(scale),
-                        None => crate::epoch::native_datetime_ticks(ticks, code, multiplier)?.nanos,
-                    };
+                    let nanos = crate::epoch::native_datetime_ticks(ticks, code, multiplier)?.nanos;
                     Value::Date(nanos, aware)
                 }
             } else if validity.missing(i, ticks) {
@@ -189,7 +230,7 @@ fn _pddt_operand<'py>(
                     op::OPERAND_SPAN
                 }
             } else {
-                kind(&value)
+                value.kind()
             };
             return Ok(Some(Operand(Prepared::General(General {
                 values: Column::Scalar(value),
@@ -203,9 +244,7 @@ fn _pddt_operand<'py>(
                 callbacks: Vec::new(),
             }))));
         }
-        if data.is_instance_of::<pyo3::types::PyString>()
-            || data.is_instance_of::<pyo3::types::PyBytes>()
-            || data.is_instance_of::<pyo3::types::PyByteArray>()
+        if data.is_instance_of::<pyo3::types::PyString>() || crate::numeric::is_binary_buffer(data)
         {
             return Ok(None);
         }
@@ -216,7 +255,7 @@ fn _pddt_operand<'py>(
         }
     }
     let iterator = data.try_iter().map_err(crate::error_context::external)?;
-    let mut values = Vec::with_capacity(length);
+    let mut values = super::common::input_vector(data, length)?;
     let mut selected = op::OPERAND_UNKNOWN;
     let mut callbacks = Vec::new();
     let bases = (
@@ -235,19 +274,10 @@ fn _pddt_operand<'py>(
         }
         let parsed=read(&value,&mut unit).map_err(|e|crate::error_context::item(py,e,entry,"other",i,Some(&value),false))?
             .ok_or_else(||crate::error_context::item(py,crate::error_context::type_error("requires actual Delta, fixed-duration or date values; strings and numeric guesses are not arithmetic operands"),entry,"other",i,Some(&value),false))?;
-        let kind = kind(&parsed);
-        let callback = if crate::py_ffi::exact_type(&value, &bases.0)
-            || crate::py_ffi::exact_type(&value, &bases.1)
-            || bases
-                .2
-                .as_ref()
-                .is_some_and(|base| crate::py_ffi::exact_type(&value, base))
-        {
-            None
-        } else {
-            column_callback(&value, &parsed, subtract, reflected, &bases)?
-        };
+        let kind = parsed.kind();
+        let callback = column_callback(&value, &parsed, subtract, reflected, &bases)?;
         if let Some(name) = callback {
+            super::common::reserve_next(&mut callbacks)?;
             callbacks.push((i, value.clone().unbind(), name));
         }
         if kind != op::OPERAND_UNKNOWN {
@@ -258,6 +288,7 @@ fn _pddt_operand<'py>(
             }
             selected = kind;
         }
+        super::common::reserve_next(&mut values)?;
         values.push(parsed);
     }
     if values.len() != length {
@@ -299,44 +330,77 @@ fn _pddt_binary<'py>(
     subtract: bool,
     entry: &str,
 ) -> PyResult<Output<'py>> {
-    let data = data.as_slice()?;
+    compute_binary(py, data.as_slice()?, unit, zone, &operand, subtract, entry)
+}
+
+fn compute_binary<'py>(
+    py: Python<'py>,
+    data: &[u8],
+    unit: &str,
+    zone: Option<&Bound<'py, PyAny>>,
+    operand: &Operand,
+    subtract: bool,
+    entry: &str,
+) -> PyResult<Output<'py>> {
     match &operand.0 {
-        Prepared::Duration {
+        Prepared::Native {
             ticks,
-            unit: span_unit,
+            all_valid,
+            scale,
+            unit: other_unit,
+            date_domain,
         } => {
+            if date_domain.is_some() && !subtract {
+                return Err(crate::error_context::type_error(
+                    "adding two dates has no date meaning",
+                ));
+            }
             let unit = crate::epoch::parse_unit(unit)?;
-            if !data.len().is_multiple_of(8) || ticks.len() != data.len() / 8 {
+            if date_domain.is_some_and(|aware| aware != zone.is_some_and(|v| !v.is_none())) {
+                return Err(crate::error_context::type_error(
+                    "cannot subtract timezone-aware and timezone-naive date domains",
+                ));
+            }
+            let (bytes, mask) = ticks.slices(py);
+            if !data.len().is_multiple_of(8) || bytes.len() != data.len() {
                 return Err(crate::error_context::value_error(
                     "operand length must equal source dates",
                 ));
             }
-            let sign = if subtract { -1 } else { 1 };
-            let (packed, changed) = write_ticks::<false>(py, data, entry, false, |i, tick| {
-                let Some(span) = ticks[i] else {
-                    return Ok((i64::MIN, true));
-                };
-                if unit == *span_unit {
-                    // Subtract directly: negating a valid i64::MIN span would overflow.
-                    let result = if subtract {
-                        tick.checked_sub(span)
-                    } else {
-                        tick.checked_add(span)
+            let rows = bytes.as_chunks::<8>().0;
+            let validity =
+                TemporalValidity::new(if *all_valid { Some(&[]) } else { mask }, rows.len())?;
+            let selected = if date_domain.is_some() {
+                unit.max(*other_unit)
+            } else {
+                unit
+            };
+            let scale = i128::from(*scale);
+            let signed_scale = if subtract { -scale } else { scale };
+            // Both products use at most 126 bits and the source scale is at
+            // most 10^9. No computation error can follow a projection error.
+            let (packed, changed) =
+                write_ticks::<false>(py, data, entry, selected != unit, |i, tick| {
+                    let other = i64::from_ne_bytes(rows[i]);
+                    if validity.missing(i, other) {
+                        return Ok((i64::MIN, true));
                     }
-                    .filter(|value| *value != i64::MIN)
-                    .ok_or(TickFailure::Pack(crate::precision::TickError::Capacity))?;
-                    return Ok((result, span != 0));
-                }
-                // Even i64 seconds plus i64 milliseconds fit i128 nanoseconds.
-                // Project only the sum so a wide span can cancel against the date.
-                let nanos =
-                    i128::from(tick) * unit.nanos() + i128::from(span) * span_unit.nanos() * sign;
-                Ok((
-                    pack_tick(nanos, unit, true).map_err(TickFailure::Pack)?,
-                    span != 0,
-                ))
-            })?;
-            Ok((packed, unit.name(), false, changed))
+                    let result = if scale == unit.nanos() && selected == unit {
+                        if subtract {
+                            tick.checked_sub(other)
+                        } else {
+                            tick.checked_add(other)
+                        }
+                        .filter(|value| *value != i64::MIN)
+                        .ok_or(TickFailure::Pack(crate::precision::TickError::Capacity))?
+                    } else {
+                        let nanos =
+                            i128::from(tick) * unit.nanos() + i128::from(other) * signed_scale;
+                        pack_tick(nanos, selected, true).map_err(TickFailure::Pack)?
+                    };
+                    Ok((result, other != 0))
+                })?;
+            Ok((packed, selected.name(), date_domain.is_some(), changed))
         }
         Prepared::General(value) if value.callbacks.is_empty() => {
             binary::<false>(py, data, unit, zone, value, subtract, entry)
@@ -512,10 +576,15 @@ fn binary<'py, const DYNAMIC: bool>(
     let sign = if subtract { -1 } else { 1 };
     // A scalar's canonical Delta never changes across rows. Per-row operands
     // and real callback results retain their complete generic path.
-    let scalar_hours = match &operand.values {
-        Column::Scalar(Value::Delta(value)) => crate::calendar::batch_hours(value),
+    let scalar_delta = match &operand.values {
+        // Zero-clock calendar moves must retain the wide path's packing error stage.
+        Column::Scalar(Value::Delta(value)) if value.clock_ns() != 0 => Some(
+            crate::calendar::PreparedDelta::new(*value, sign as i64)
+                .map_err(crate::error_context::overflow)?,
+        ),
         _ => None,
     };
+    let scalar_hours = scalar_delta.as_ref().and_then(|delta| delta.whole_hours());
     if let (Some(offset), Some(hours), Column::Scalar(Value::Delta(fields))) =
         (fixed, scalar_hours, &operand.values)
         && operand.callbacks.is_empty()
@@ -569,7 +638,7 @@ fn binary<'py, const DYNAMIC: bool>(
             return Ok((packed, selected.name(), true, changed));
         }
     }
-    let mut out = Vec::with_capacity(count);
+    let mut out = super::common::vector(count)?;
     let mut changed = selected != unit;
     let mut callbacks = operand.callbacks.iter().peekable();
     for (i, bytes) in data.as_chunks::<8>().0.iter().enumerate() {

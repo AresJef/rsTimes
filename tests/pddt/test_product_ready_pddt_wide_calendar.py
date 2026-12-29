@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 def values(result):
     return result.tolist()

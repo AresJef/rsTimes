@@ -22,7 +22,49 @@ use sdk as pyo3_polars;
 // failed kwargs decoding. Its ABI exports and panic handler still use the SDK.
 mod sdk {
     pub(super) mod derive {
-        pub(in crate::pldt::plugins) use ::pyo3_polars::derive::{_parse_kwargs, _set_panic};
+        pub(in crate::pldt::plugins) use ::pyo3_polars::derive::_set_panic;
+        use polars::prelude::PolarsResult;
+        use rstimes_polars as kernels;
+
+        // Even a completely undecodable payload has a known SDK function.
+        pub(in crate::pldt::plugins) trait Plugin {
+            const METHOD: &'static str;
+        }
+        macro_rules! plugins {
+            ($($options:ty => $method:literal),+ $(,)?) => {$(
+                impl Plugin for $options {
+                    const METHOD: &'static str = $method;
+                }
+            )+};
+        }
+        plugins! {
+            kernels::arithmetic::Options => "delta",
+            kernels::calendar::Options => "calendar",
+            kernels::combine::Options => "combine",
+            kernels::dates::Options => "dates",
+            kernels::difference::Options => "diff",
+            kernels::factory::Options => "numbers",
+            kernels::format::Kwargs => "strftime",
+            kernels::input::ConvertOptions => "as_unit",
+            kernels::iso::Options => "fromisoformat",
+            kernels::operations::Options => "transform",
+            kernels::output::Kwargs => "output",
+            kernels::periods::Options => "period",
+            kernels::queries::Options => "query",
+            kernels::text::Options => "parse",
+            kernels::timezone::Options => "timezone",
+        }
+
+        pub(in crate::pldt::plugins) fn _parse_kwargs<'a, T: Plugin + serde::Deserialize<'a>>(
+            bytes: &'a [u8],
+        ) -> PolarsResult<T> {
+            ::pyo3_polars::derive::_parse_kwargs(bytes).map_err(|error| {
+                kernels::wire::plan_error(
+                    T::METHOD,
+                    format_args!("invalid plugin arguments: {error}"),
+                )
+            })
+        }
 
         pub(in crate::pldt::plugins) fn _update_last_error(error: polars::prelude::PolarsError) {
             ::pyo3_polars::derive::_update_last_error(rstimes_polars::wire::sdk_error(error));

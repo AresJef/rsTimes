@@ -4,6 +4,9 @@ import pytest
 
 from rstimes import Delta
 
+pytestmark = pytest.mark.core
+
+
 DAY = 86_400_000_000_000
 
 

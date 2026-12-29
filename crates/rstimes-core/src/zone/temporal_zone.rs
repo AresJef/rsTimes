@@ -3,6 +3,7 @@
 //! Named data comes from the pinned native IANA snapshot; host adapters may
 //! also provide an owned rule snapshot. No Python object, system lookup,
 //! current-time query or implicit interpreter attachment occurs here.
+use super::key;
 use jiff::{
     Timestamp,
     civil::DateTime,
@@ -103,14 +104,21 @@ static NAMED: OnceLock<RwLock<HashMap<&'static str, Zone>>> = OnceLock::new();
 /// Classify an already validated IANA key without creating regional rules.
 pub use super::etc_gmt::iana_to_fixed_offset as fixed_name_seconds;
 
+const TIMESTAMP_RANGE: &str = "regional timestamp exceeds the native timezone backend range; naive, UTC and fixed offsets retain the full selected unit range";
+
+fn timestamp_floor_second(instant: i128) -> Result<Timestamp, ZoneError> {
+    let seconds = i64::try_from(instant.div_euclid(NS_SECOND))
+        .map_err(|_| ZoneError::Capacity("regional timestamp exceeds signed64 seconds"))?;
+    Timestamp::new(seconds, 0).map_err(|_| ZoneError::Capacity(TIMESTAMP_RANGE))
+}
+
 fn timestamp(value: i128) -> Result<Timestamp, ZoneError> {
     let seconds = i64::try_from(value.div_euclid(NS_SECOND))
         .map_err(|_| ZoneError::Capacity("regional timestamp exceeds signed64 seconds"))?;
     let nanos = value.rem_euclid(NS_SECOND) as i32;
     // The pinned core's from_nanosecond omits its documented civil range.
     // Use the primary checked constructor rather than catching a later panic.
-    Timestamp::new(seconds,nanos).map_err(|_|ZoneError::Capacity(
-        "regional timestamp exceeds the native timezone backend range; naive, UTC and fixed offsets retain the full selected unit range"))
+    Timestamp::new(seconds, nanos).map_err(|_| ZoneError::Capacity(TIMESTAMP_RANGE))
 }
 
 fn civil(wall: i128) -> Result<DateTime, ZoneError> {
@@ -139,6 +147,16 @@ fn civil(wall: i128) -> Result<DateTime, ZoneError> {
 impl Zone {
     /// Resolve an actual encoded schema name wholly in native code.
     pub fn named(key: &str) -> Result<Self, String> {
+        let missing = || {
+            format!(
+                "timezone {} is not present in native TZDB {}",
+                crate::error::native_text_preview(key, '"'),
+                tzdb_data::VERSION
+            )
+        };
+        if key.len() > key::MAX_KEY_BYTES {
+            return Err(missing());
+        }
         let cache = NAMED.get_or_init(|| RwLock::new(HashMap::new()));
         if let Some(value) = cache
             .read()
@@ -155,10 +173,7 @@ impl Zone {
             if key != "UTC" && fixed_name_seconds(key) == Some(0) {
                 return Self::named("UTC");
             }
-            return Err(format!(
-                "timezone {key:?} is not present in native TZDB {}",
-                tzdb_data::VERSION
-            ));
+            return Err(missing());
         };
         let raw = tzdb_data::find_raw(canonical.as_bytes())
             .ok_or("native timezone data is unavailable")?;
@@ -186,11 +201,7 @@ impl Zone {
     }
     /// Parse an immutable TZif snapshot or validate an explicitly encoded offset.
     pub fn from_data(value: ZoneData) -> Result<Self, String> {
-        if value.key.is_empty()
-            || value.key.starts_with('/')
-            || value.key.split('/').any(|part| part == ".." || part == ".")
-            || value.key.contains('\0')
-        {
+        if !key::is_normalized_relative_key(&value.key) {
             return Err("invalid native timezone key".into());
         }
         if (value.key.starts_with("Etc/GMT+") || value.key.starts_with("Etc/GMT-"))
@@ -263,25 +274,55 @@ impl Zone {
             .checked_add(i128::from(offset) * NS_SECOND)
             .ok_or(ZoneError::Capacity("timezone offset arithmetic overflow"))
     }
-    /// Formatting may need a wall coordinate, numeric offset and name together.
-    pub fn wall_offset_name(&self, instant: i128) -> Result<(i128, i32, String), ZoneError> {
-        let (offset, name) = match &self.rules {
-            Rules::Fixed(offset) => (*offset, self.abbreviation(instant)?),
-            Rules::Region(zone) => {
-                let info =
-                    zone.to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?);
-                (info.offset().seconds(), info.abbreviation().to_owned())
+    /// Borrow the immutable TZif snapshot while encoding a plugin payload.
+    pub fn raw_bytes(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// Consume the offset and abbreviation together, including stack-backed fixed labels.
+    pub fn with_offset_name<T>(
+        &self,
+        instant: i128,
+        consume: impl FnOnce(i32, &str) -> T,
+    ) -> Result<T, ZoneError> {
+        Ok(match &self.rules {
+            Rules::Fixed(0) => consume(0, "UTC"),
+            Rules::Fixed(offset) => {
+                let hours = (offset.unsigned_abs() / 3600) as u8;
+                let label = [
+                    if *offset < 0 { b'-' } else { b'+' },
+                    b'0' + hours / 10,
+                    b'0' + hours % 10,
+                ];
+                consume(
+                    *offset,
+                    std::str::from_utf8(&label)
+                        .map_err(|_| ZoneError::Internal("invalid fixed offset label"))?,
+                )
             }
-        };
-        Ok((Self::apply_offset(instant, offset)?, offset, name))
+            Rules::Region(zone) => {
+                let info = zone.to_offset_info(timestamp_floor_second(instant)?);
+                consume(info.offset().seconds(), info.abbreviation())
+            }
+        })
+    }
+
+    /// Render a wall coordinate and its abbreviation from the same transition lookup.
+    pub fn wall_offset_name<T>(
+        &self,
+        instant: i128,
+        consume: impl FnOnce(i128, i32, &str) -> T,
+    ) -> Result<T, ZoneError> {
+        self.with_offset_name(instant, |offset, name| {
+            Self::apply_offset(instant, offset).map(|wall| consume(wall, offset, name))
+        })?
     }
     /// The local time table uses its original UTC/offset daylight marker.
     pub fn wall_daylight(&self, instant: i128) -> Result<(i128, i64), ZoneError> {
         let (offset, daylight) = match &self.rules {
             Rules::Fixed(offset) => (*offset, if *offset == 0 { -1 } else { 0 }),
             Rules::Region(zone) => {
-                let info =
-                    zone.to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?);
+                let info = zone.to_offset_info(timestamp_floor_second(instant)?);
                 (info.offset().seconds(), i64::from(info.dst().is_dst()))
             }
         };
@@ -294,9 +335,7 @@ impl Zone {
             // TZif transitions have integral-second coordinates. Give the
             // pinned backend the containing real second: its TZif lookup
             // truncates negative fractional timestamps toward zero.
-            Rules::Region(zone) => zone
-                .to_offset(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?)
-                .seconds(),
+            Rules::Region(zone) => zone.to_offset(timestamp_floor_second(instant)?).seconds(),
         })
     }
     /// Report whether this instant lies in daylight saving time.
@@ -304,25 +343,14 @@ impl Zone {
         Ok(match &self.rules {
             Rules::Fixed(_) => false,
             Rules::Region(zone) => zone
-                .to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?)
+                .to_offset_info(timestamp_floor_second(instant)?)
                 .dst()
                 .is_dst(),
         })
     }
     /// Return the active timezone abbreviation.
     pub fn abbreviation(&self, instant: i128) -> Result<String, ZoneError> {
-        Ok(match &self.rules {
-            Rules::Fixed(0) => "UTC".into(),
-            Rules::Fixed(offset) => format!(
-                "{}{:02}",
-                if *offset < 0 { "-" } else { "+" },
-                offset.unsigned_abs() / 3600
-            ),
-            Rules::Region(zone) => zone
-                .to_offset_info(timestamp(instant.div_euclid(NS_SECOND) * NS_SECOND)?)
-                .abbreviation()
-                .to_string(),
-        })
+        self.with_offset_name(instant, |_, name| name.to_owned())
     }
     /// Resolve only actual local ambiguity; simple offsets never allocate dates.
     pub fn candidates(&self, wall: i128) -> Result<Candidates, ZoneError> {
@@ -398,6 +426,51 @@ impl Zone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regional_second_floor_rejects_extreme_instants() {
+        let zone = Zone::named("America/New_York").unwrap();
+        for instant in i128::MIN..=i128::MIN + 727 {
+            assert!(matches!(
+                zone.with_offset_name(instant, |_, _| ()),
+                Err(ZoneError::Capacity(_))
+            ));
+            assert!(matches!(
+                zone.wall_daylight(instant),
+                Err(ZoneError::Capacity(_))
+            ));
+            assert!(matches!(
+                zone.offset_seconds(instant),
+                Err(ZoneError::Capacity(_))
+            ));
+            assert!(matches!(zone.is_dst(instant), Err(ZoneError::Capacity(_))));
+        }
+    }
+
+    #[test]
+    fn unknown_timezone_preview_bounds_both_lookup_paths() {
+        for size in [128, 10_000] {
+            let key = "x".repeat(size);
+            let error = Zone::named(&key).err().unwrap();
+            assert!(error.chars().count() < 300);
+            assert!(error.contains(&format!("length {size}")));
+            assert!(error.contains(tzdb_data::VERSION));
+            assert!(!error.contains(&key));
+        }
+    }
+
+    #[test]
+    fn owned_tzif_checks_path_structure_without_filesystem_restrictions() {
+        let mut snapshot = Zone::named("Asia/Manila").unwrap().snapshot();
+        for key in ["a//b", "a/"] {
+            snapshot.key = key.into();
+            assert!(Zone::from_data(snapshot.clone()).is_err());
+        }
+        snapshot.key = format!("CON/{}", "x".repeat(129));
+        let restored = Zone::from_data(snapshot.clone()).unwrap();
+        assert_eq!(restored.key(), snapshot.key);
+        assert_eq!(restored.snapshot().data, snapshot.data);
+    }
 
     #[test]
     fn negative_epoch_gap_edges_retain_the_last_fractional_second() {

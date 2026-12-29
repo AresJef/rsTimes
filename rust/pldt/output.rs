@@ -64,19 +64,6 @@ fn _pldt_output_prepare(
     })
 }
 #[pyfunction]
-fn _pldt_output<'py>(
-    source: PySeries,
-    context: PyRef<'_, Context>,
-    target: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let py = target.py();
-    let options = &context.options;
-    let result = py
-        .detach(|| dispatch(&source.0, options))
-        .map_err(|e| e.python(py, &options.entry))?;
-    super::export(py, &result, target)
-}
-#[pyfunction]
 fn _pldt_nat_collision(py: Python<'_>, source: PySeries) -> PyResult<Option<usize>> {
     if source.0.dtype() == &DataType::Date {
         return Ok(None);
@@ -272,7 +259,7 @@ fn check_numpy_date_values(
     {
         Some(
             rstimes_core::epoch::decode_numpy_ticks(1, code, multiplier)
-                .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?
+                .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?
                 .nanos,
         )
     } else {
@@ -298,7 +285,7 @@ fn check_numpy_date_values(
             // scalar decoder's exact error rather than inventing a new one.
             Some(
                 rstimes_core::epoch::decode_numpy_ticks(raw, code, multiplier)
-                    .map_err(|e| Failure::new(Kind::Capacity, super::input::numpy_epoch_error(e)))?
+                    .map_err(|e| Failure::new(Kind::Capacity, e.to_string()))?
                     .nanos,
             )
         };
@@ -399,7 +386,7 @@ fn _pldt_check_temporal(
     // The actual pandas result may expose ordinary writable storage. Read that
     // host-owned representation while attached, then detach only with our own
     // complete values/validity snapshot. Ownership alone does not freeze aliases.
-    let mut values = Vec::with_capacity(target.0.len());
+    let mut values = super::finish::column_buffer(target.0.len())?;
     super::input::visit_nanos(&target.0, |_, value| {
         values.push(value);
         Ok(())
@@ -414,9 +401,30 @@ fn _pldt_check_temporal(
         })
     }).map_err(|e|e.python(py,"Pldt.to_pandas"))
 }
+
+#[pyfunction]
+#[pyo3(signature=(source,code,utc,sep,timespec,locale,entry))]
+fn _pldt_output_eager<'py>(
+    source: &Bound<'py, PyAny>,
+    code: u8,
+    utc: Truth,
+    sep: &Bound<'_, PyAny>,
+    timespec: &Bound<'_, PyAny>,
+    locale: Option<&Bound<'_, PyAny>>,
+    entry: String,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = source.py();
+    let context = _pldt_output_prepare(code, utc, sep, timespec, locale, entry)?;
+    let input = super::carrier::Snapshot::capture(source)?.read()?;
+    let result = py
+        .detach(|| dispatch(&input.0, &context.options))
+        .map_err(|e| e.python(py, &context.options.entry))?;
+    super::export(py, &result, super::export::series_type(py)?)
+}
+
 pub(super) fn configure(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(_pldt_output_eager, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_output_prepare, module)?)?;
-    module.add_function(wrap_pyfunction!(_pldt_output, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_nat_collision, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_check_numpy, module)?)?;
     module.add_function(wrap_pyfunction!(_pldt_check_temporal, module)?)?;

@@ -36,6 +36,7 @@ impl Scratch {
 /// Prepared scalar options. Default has already been independently resolved;
 /// no Python source or callable is retained in this native context.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Options {
     /// Independently resolved fallback date.
     #[serde(serialize_with = "serialize_default")]
@@ -61,6 +62,8 @@ pub struct Parsed<P: Policy, R = Arc<NativeRegion>> {
     pub fields: Fields<P>,
     /// Optional regional metadata returned by the active recognizer.
     pub region: Option<R>,
+    /// The selected key lies entirely within the original input preview.
+    pub region_visible: bool,
     /// Completed calendar and clock fields through microsecond precision.
     pub completed: [i32; 7],
 }
@@ -103,6 +106,7 @@ pub fn parse_inner<P: Policy, R: core::Recognition>(
     Ok(Parsed {
         fields: parsed.fields,
         region: parsed.region,
+        region_visible: parsed.region_visible,
         completed,
     })
 }
@@ -118,6 +122,75 @@ mod tests {
         dayfirst: None,
         isoformat: true,
     };
+
+    #[test]
+    fn plugin_structures_reject_unknown_fields() {
+        use crate::parser::rules::{NativeRegion, NativeRulesData};
+        use serde::de::{
+            DeserializeOwned,
+            value::{Error, MapDeserializer},
+        };
+        fn reject<T: DeserializeOwned>() {
+            let input = MapDeserializer::<_, Error>::new([("unexpected", 0_u8)].into_iter());
+            let error = T::deserialize(input).err().expect("unknown field accepted");
+            assert!(error.to_string().contains("unknown field `unexpected`"));
+        }
+        reject::<Options>();
+        reject::<NativeRegion>();
+        reject::<NativeRulesData>();
+    }
+
+    #[test]
+    fn unknown_region_uses_absolute_positions() {
+        let mut rules = NativeRules::library();
+        for first in [11, 92, 96, 101] {
+            let key = "Foo/SECRET";
+            let input = format!("2024-01-01{}{key}", " ".repeat(first - 10));
+            let Err(error) = parse::<Lenient>(&input, &mut Scratch::default(), &mut rules, OPTIONS)
+            else {
+                panic!("expected an unknown region");
+            };
+            let message = error.to_string();
+            assert_eq!(message.contains("SECRET"), first == 11);
+            assert_eq!(message.contains("... (length 10)"), first != 11);
+            assert!(message.contains("cfg.add_tzone()"));
+        }
+    }
+
+    #[test]
+    fn unknown_region_retains_only_a_bounded_prefix() {
+        let input = format!("2024-01-01 Asia/{}", "x".repeat(1 << 20));
+        let mut rules = NativeRules::library();
+        let mut scratch = Scratch::default();
+        let Err(ParseError::UnknownRegion { prefix, length }) =
+            parse::<Lenient>(&input, &mut scratch, &mut rules, OPTIONS)
+        else {
+            panic!("expected an unknown region");
+        };
+        assert_eq!(length, (1 << 20) + 5);
+        assert_eq!(prefix.len(), 96 - 11);
+        assert_eq!(prefix[0], u32::from('A'));
+        assert!(scratch.tokens.is_empty());
+
+        let mut data = rules.data();
+        let key = format!("Asia/{}", "y".repeat(256));
+        data.regions.push((
+            key.chars().map(u32::from).collect(),
+            NativeRegion {
+                key: key.clone(),
+                available: false,
+                fixed_offset_us: None,
+            },
+        ));
+        let mut configured = NativeRules::from_data(data).unwrap();
+        assert!(
+            matches!(parse::<Lenient>(&input, &mut scratch, &mut configured, OPTIONS),
+            Err(ParseError::UnknownRegion { length, .. }) if length == (1 << 20) + 5)
+        );
+        let registered = format!("2024-01-01 {key}");
+        let parsed = parse::<Lenient>(&registered, &mut scratch, &mut configured, OPTIONS).unwrap();
+        assert_eq!(parsed.region.unwrap().key, key);
+    }
 
     #[test]
     fn utf8_shared_grammar_preserves_full_ns_and_library_vocabulary_without_python() {
@@ -168,7 +241,7 @@ mod tests {
                 &mut rules,
                 OPTIONS
             ),
-            Err(ParseError::UnknownRegion(_))
+            Err(ParseError::UnknownRegion { .. })
         ));
         let generic = Options {
             isoformat: false,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from .._core import opcodes as _op
 from datetime import timedelta, timezone
+from functools import partial
 from typing import Literal, TYPE_CHECKING, TypeVar, TypedDict, cast, overload
 from .. import pddt as _public
 from .._core.localization import local_timezone as _local_timezone, resolve_timezone as _timezone
@@ -12,9 +13,9 @@ from .._core.optional import loaded_polars
 from .._core.polars_interop import plain_series as _plain_series
 from .._core.types import boolean as _boolean, is_text, is_known_collection, known_length as _size
 from .._native import (
-    _date_transform_roles,
+    _DIFF_INCLUSIVE,
+    _DIFF_UNITS,
     _pddt_binary,
-    _pddt_calendar,
     _pddt_date_buffer,
     _pddt_date_objects,
     _pddt_diff,
@@ -28,7 +29,9 @@ from .._native import (
     _pddt_period,
     _pddt_query,
     _pddt_round,
-    _pddt_transform,
+    _pddt_strftime_index,
+    _pddt_time_table,
+    _pddt_transform_index,
 )
 from ..delta import Delta
 from ..errors import _external_error, _own_error, _raise_argument_context
@@ -38,28 +41,26 @@ from .buffer import (
     duration_ticks as _duration_ticks, int_ticks as _int_ticks,
     snapshot_ticks as _snapshot_ticks, read_ticks as _read_ticks,
 )
-from .compat import pd, array_storage as _array_storage, _ARRAY_HAS_FREQ, _date_array, _finish, _wrap, index_array as _index_array
+from .compat import pd, array_storage as _array_storage, _finish_derived, _finish_ticks, _integer_array, _integer_frame, _strftime_dtype, index_array as _index_array
 from .input import (
+    _DEFAULT_POLICY,
+    _check_policies,
     _component,
-    _integer_component,
     _numeric_source,
     _numeric_values,
     _outer,
+    _option,
     _policies,
     _unit,
 )
-from .range import (
-    attach_frequency as _range_attach_frequency,
-    prepared_utc_array as _factory_utc_array,
-    rounding_step as _rounding_step,
-)
+from .range import rounding_step as _rounding_step
 
 if TYPE_CHECKING:
     from .._backend_types import _PandasTicks, _PandasDateTicks
     from .._native import _InputBytes
 
 
-_PddtT = TypeVar("_PddtT", bound="_public.Pddt")
+_PddtT = TypeVar("_PddtT", bound="pd.DatetimeIndex")
 
 class _DiffLayout(TypedDict, total=False):
     """Exact optional metadata passed to the native difference boundary."""
@@ -73,19 +74,12 @@ class _DiffLayout(TypedDict, total=False):
 
 def _new_factory_index(cls: type[_PddtT], packed, unit, zone, name) -> _PddtT:
     values = _date_ticks(packed, unit)
-    if cls is _public.Pddt:
-        data = _factory_utc_array(values, unit) if zone is timezone.utc else None
-        if data is None:
-            data = values if zone is None else _date_array(values, zone)
-        try:
-            return cast(_PddtT, pd.DatetimeIndex.__new__(_public.Pddt, data, copy=False, name=name))
-        except Exception as error:
-            raise _external_error(error)
-    return _finish(cls, values, zone=zone, name=name)
+    return _finish_ticks(cls, values, zone=zone, name=name)
+
 
 def _now(cls: type[_PddtT], size, tz, unit, name, kind) -> _PddtT:
-    count = _size(size, "Pddt." + kind)
     unit = _unit(unit, optional=True) or "us"
+    count = _size(size, "Pddt." + kind)
     if kind == "utcnow":
         zone, naive = timezone.utc, False
     elif tz is not None:
@@ -97,12 +91,12 @@ def _now(cls: type[_PddtT], size, tz, unit, name, kind) -> _PddtT:
 
 def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, nonexistent, kind, entry, parameter) -> _PddtT:
     unit = _unit(unit, optional=True)
-    count = None if size is None else _size(size, entry)
     policy = _policies(ambiguous, nonexistent)
+    count = None if size is None else _size(size, entry)
     if type(value) is int or type(value) is float:
-        source, column, source_name, native = value, False, None, None
+        source, column, source_name, native, floating = value, False, None, None, False
     else:
-        source, column, source_name, native = _numeric_source(value, parameter, kind == "us")
+        source, column, source_name, native, floating = _numeric_source(value, parameter)
     if column and count is not None:
         raise _own_error(ValueError("omit size for a collection; it is used only with a scalar"), "size", size)
     local = None
@@ -117,14 +111,14 @@ def _from_numeric(cls: type[_PddtT], value, size, tz, unit, name, ambiguous, non
         )
     else:
         packed, selected, zone = _pddt_numbers(source, policy, kind, count,
-            column, unit, target, local, entry, parameter)
+            column, unit, target, local, entry, parameter, floating)
     return _new_factory_index(cls, packed, selected, zone, source_name if name is None else name)
 
 def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexistent, kind, entry) -> _PddtT:
     pl = loaded_polars()
     unit = _unit(unit, optional=True)
-    count = None if size is None else _size(size, entry)
     policy = _policies(ambiguous, nonexistent)
+    count = None if size is None else _size(size, entry)
     target = None if tz is None else _timezone(tz, "tz")
     known = is_known_collection(data)
     parameter = "dtstr" if kind == "iso" else "dt64" if kind == "numpy" else "dt"
@@ -146,17 +140,18 @@ def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexi
             if kind == "numpy" and not issubclass(type(data), np.ndarray):
                 raise _own_error(TypeError("requires a NumPy datetime64 column"), parameter, data)
             source, multiplier = np.datetime_data(values.dtype)
-            if not values.dtype.isnative:
+            native = values.dtype.isnative
+            if not native:
                 values = values.astype(values.dtype.newbyteorder("="))
             if (
                 kind == "numpy" and source in ("s", "ms", "us", "ns")
                 and multiplier == 1 and (unit is None or unit == source)
                 and source_zone is None and target is None and validity is None
             ):
-                from .._native import _pddt_check_policies
-
-                _pddt_check_policies(policy, len(values))
-                return _finish(cls, values.copy(), name=source_name if name is None else name)
+                _check_policies(policy, len(values))
+                if native:
+                    values = values.copy()
+                return _finish_ticks(cls, values, name=source_name if name is None else name)
             packed, selected, zone = _pddt_date_buffer(_snapshot_ticks(values), policy, kind,
                 source, multiplier, unit, source_zone, target, entry, validity)
         else:
@@ -166,79 +161,36 @@ def _from_dates(cls: type[_PddtT], data, size, tz, unit, name, ambiguous, nonexi
     else:
         packed, selected, zone = _pddt_date_objects(data, policy, kind, count, False, unit, target, entry)
     values = _date_ticks(packed, selected)
-    return _finish(cls, values, zone=zone, name=source_name if name is None else name)
-
-def _from_calendar(cls: type[_PddtT], components, kind, size, tz, unit, name, ambiguous, nonexistent, entry) -> _PddtT:
-    unit = _unit(unit, optional=True)
-    count = None if size is None else _size(size, entry)
-    policy = _policies(ambiguous, nonexistent)
-    target = None if tz is None else _timezone(tz, "tz")
-    prepared, source_name = [], None
-    for parameter, value in components:
-        column, candidate_name = _integer_component(value, entry, parameter)
-        prepared.append(column)
-        if source_name is None:
-            source_name = candidate_name
-    first, *remaining = prepared
-    second = remaining[0] if remaining else None
-    third = remaining[1] if len(remaining) > 1 else None
-    packed, selected, zone = _pddt_calendar(first, policy, kind, second, third,
-        count, unit, target, entry)
-    return _new_factory_index(cls, packed, selected, zone, source_name if name is None else name)
+    return _finish_ticks(cls, values, zone=zone, name=source_name if name is None else name)
 
 _UNSET = object()
-_TRANSFORM_ROLES: dict[str, tuple[tuple[str, bool], ...]] = {}
+_TRANSFORM_ROLES: dict[str, partial] = {}
 
 def _transformed(self: _PddtT, kind, values, entry, policy=None, target=None, replace_zone=False) -> _PddtT:
-    length = len(self)
-    roles = _TRANSFORM_ROLES.get(kind)
-    if roles is None:
-        # A concurrent first reader may publish the same immutable tuple.
-        roles = tuple(_date_transform_roles(kind))
-        _TRANSFORM_ROLES[kind] = roles
-    components = []
-    increment = kind in ("add", "sub")
-    zero = None
-    for index, (value, (parameter, _)) in enumerate(zip(values, roles, strict=True)):
-        if increment and type(value) is int and value == 0:
-            if zero is None:
-                # Every increment role accepts the same required integer.
-                zero = _component(value, length, entry, kind, index, parameter)
-            component = zero
-        else:
-            component = _component(value, length, entry, kind, index, parameter)
-        components.append(component)
-    packed, selected, zone, changed = _pddt_transform(_snapshot_ticks(self.asi8),
-        self.unit, self.tz, kind, components, entry, policy, target, replace_zone)
+    try:
+        transform = _TRANSFORM_ROLES[kind]
+    except KeyError:
+        # Bind the role and host adapter once. Each call owns its field values.
+        transform = partial(_pddt_transform_index, kind, _component)
+        _TRANSFORM_ROLES[kind] = transform
+    packed, selected, zone, changed = transform(self, values, entry, policy, target, replace_zone)
     if not changed:
         return self
     values = _date_ticks(packed, selected)
-    cls = type(self)
-    if _ARRAY_HAS_FREQ and cls is _public.Pddt and zone is None:
-        freq = self.freq
-        if freq is None:
-            # The immutable Rust buffer already contains the final naive ticks.
-            try:
-                return cast(_PddtT, pd.DatetimeIndex.__new__(_public.Pddt, values, name=self.name, copy=False))
-            except Exception as error:
-                raise _external_error(error)
-        array = _date_array(values, None)
-    else:
-        array = _date_array(values, zone)
-        freq = self.freq
-    return _finish_array(self, array, freq)
-
-def _finish_array(self: _PddtT, array, freq) -> _PddtT:
-    validated_freq = _range_attach_frequency(array, freq)
-    return cast(_PddtT, _finish(type(self), array, name=self.name, freq=validated_freq))
+    return _finish_derived(self, values, zone=zone)
 
 
 def _fields(self: _PddtT, values, entry, strict=False, tzinfo=_UNSET,
             ambiguous: object = "raise", nonexistent: object = "raise") -> _PddtT:
-    policy = _policies(ambiguous, nonexistent) if strict else None
-    target = _timezone(tzinfo, "tzinfo") if tzinfo is not _UNSET and tzinfo is not None else None
-    return _transformed(self, "replace" if strict else "adjust", values,
-        entry, policy, target, tzinfo is not _UNSET)
+    if not strict:
+        return _transformed(self, "adjust", values, entry)
+    policy = _policies(ambiguous, nonexistent)
+    if policy is _DEFAULT_POLICY:
+        policy = None
+    if tzinfo is _UNSET:
+        return _transformed(self, "replace", values, entry, policy)
+    target = None if tzinfo is None else _timezone(tzinfo, "tzinfo")
+    return _transformed(self, "replace", values, entry, policy, target, True)
 
 def _moved(self: _PddtT, kind: str, offset: object, selection: object, day: object, entry: str) -> _PddtT:
     try:
@@ -317,12 +269,8 @@ def _binary(self, other, subtract=False, reflected=False):
     if not changed:
         return self
     values = _date_ticks(packed, unit)
-    zone = self.tz
-    if (type(self) is _public.Pddt and type(other) is Delta and zone is None
-            and type(_index_array(self)) is pd.arrays.DatetimeArray and self.freq is None):
-        return _finish(_public.Pddt, values, name=self.name)
-    array = _date_array(values, zone)
-    return _finish_array(self, array, self.freq)
+    return _finish_derived(self, values, zone=self.tz)
+
 
 @overload
 def _period(self: _PddtT, unit: str, mode: int, query: Literal[False], entry: str, *, error_parameter: str = "unit") -> _PddtT: ...
@@ -347,21 +295,12 @@ def _period(self, unit, mode, query, entry, *, error_parameter="unit"):
 
 def _finish_period_values(self: _PddtT, packed) -> _PddtT:
     values = _date_ticks(packed, self.unit)
-    zone = self.tz
-    cls = type(self)
-    if cls is _public.Pddt and zone is None:
-        freq = self.freq
-        if freq is None:
-            return cast(_PddtT, _wrap(_public.Pddt, values, name=self.name))
-        array = _date_array(values, zone)
-    else:
-        array = _date_array(values, zone)
-        freq = self.freq
-    return _finish_array(self, array, freq)
+    return _finish_derived(self, values, zone=self.tz)
+
 
 def _rounded(self: _PddtT, freq, mode, entry) -> _PddtT:
     step=_rounding_step(freq)
-    packed,changed=_pddt_round(_snapshot_ticks(self.asi8),self.unit,self.tz,step,mode,entry)
+    packed,changed=_pddt_round(_snapshot_ticks(cast("_PandasDateTicks", self).asi8),self.unit,self.tz,step,mode,entry)
     return _finish_period_values(self, packed) if changed else self
 
 @overload
@@ -379,34 +318,33 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_p
         source=_snapshot_ticks(self.asi8, native_fallback=True)
         unit=self.unit
         packed,mask=_pddt_query(source,unit,self.tz,code,entry,prepared)
-        if type(packed) is bytearray:
-            return pd.Index(_read_ticks(packed, "int32"),name=self.name)
-        if isinstance(packed, tuple):
-            data, dtype = packed
-            return pd.Index(_read_ticks(data, dtype), name=self.name)
+        if code == _op.QUERY_INDEX_YEAR:
+            if type(packed) is bytearray:
+                return pd.Index(_read_ticks(packed, "int32"), name=self.name)
+            if isinstance(packed, tuple):
+                data, dtype = packed
+                return pd.Index(_read_ticks(data, dtype), name=self.name)
+            values = _int_ticks(packed)
+            if mask is not None:
+                values = values.astype("float64")
+                values[_boolean_ticks(mask)] = np.nan
+            elif (str.__eq__(unit, "s") is False or not len(values)
+                  or (values.min() >= -2**31 and values.max() < 2**31)):
+                values = values.astype("int32")
+            return pd.Index(values, name=self.name)
         if _op.QUERY_IS_YEAR <= code < _op.QUERY_INDEX_YEAR:
-            return pd.Index(_boolean_ticks(packed),name=entry.rsplit(".",1)[-1])
-        missing=None if mask is None else _boolean_ticks(mask)
+            return pd.Index(_boolean_ticks(packed), name=entry.rsplit(".", 1)[-1])
         if code == _op.QUERY_ISO_CALENDAR:
+            missing = None if mask is None else _boolean_ticks(mask)
             count = len(packed) // 16
             columns = {}
             for name, dtype, offset in (("year", "int64", 0), ("week", "uint32", count * 8),
                                         ("day", "uint32", count * 12)):
-                values = _read_ticks(packed, dtype, count=count, offset=offset)
+                values = _read_ticks(cast(bytes, packed), dtype, count=count, offset=offset)
                 columns[name] = _native_integer_array(values, dtype, missing)
             return pd.DataFrame(columns, index=self, copy=False)
-        values=_int_ticks(packed)
-        if code == _op.QUERY_INDEX_YEAR:
-            if missing is not None:
-                values=values.astype("float64");values[missing]=np.nan
-            elif (unit!="s" if type(unit) is str else str.__eq__(unit,"s") is False) or len(values)==0 or (values.min()>=-2**31 and values.max()<2**31):
-                # All signed64 ms/us/ns dates have years inside int32; only second
-                # storage needs actual range reductions. The missing branch above
-                # still chooses standard float64/NaN results.
-                values=values.astype("int32")
-            return pd.Index(values,name=self.name)
-        array = _native_integer_array(values, "int64", missing)
-        return pd.Index(array,name=entry.rsplit(".",1)[-1])
+        array = _integer_array(packed, mask, "int64")
+        return pd.Index(array, name=entry.rsplit(".", 1)[-1], copy=False)
     except Exception as error:
         _raise_argument_context(
             error, entry, parameter or error_parameter,
@@ -416,9 +354,8 @@ def _calendar_query(self, code, entry, target=_UNSET, parameter=None, *, error_p
 def _difference(self,dtobj,unit,absolute,inclusive):
     entry="Pddt.diff"
     absolute=_boolean(absolute,entry,"absolute")
-    for name,value in (("unit",unit),("inclusive",inclusive)):
-        if not issubclass(type(value), str):
-            raise _own_error(TypeError("must be a string"),name,value)
+    unit = _option(unit, "unit", _DIFF_UNITS)
+    inclusive = _option(inclusive, "inclusive", _DIFF_INCLUSIVE)
     source=_snapshot_ticks(self.asi8)
     known = is_known_collection(dtobj)
     values,zone=(dtobj,None)
@@ -443,7 +380,7 @@ def _difference(self,dtobj,unit,absolute,inclusive):
                 values=values.astype(values.dtype.newbyteorder("="))
             metadata={"buffer":_snapshot_ticks(values),"storage":"M","date_unit":date_unit,"multiplier":multiplier,"target_zone":zone,"target_mask":validity}
         else:
-            values,_,_,native=_numeric_values(prepared,dtobj,"dtobj",True)
+            values,_,_,native,_=_numeric_values(prepared,dtobj,"dtobj")
             if native is not None:
                 buffer,storage,mask=native
                 metadata={"buffer":buffer,"storage":storage,"target_mask":mask}
@@ -488,17 +425,13 @@ def _numeric_export(self: object, kind: Literal[4, 5], entry: str, utc: object =
 def _numeric_export(self, kind, entry, utc: object = False):
     try:
         use_utc = _boolean(utc, entry, "utc") if kind in (_NUMERIC_SECONDS, _NUMERIC_MICROSECONDS) else False
+        if kind >= _NUMERIC_TIMEDF:
+            packed = _pddt_time_table(self, kind == _NUMERIC_UTC_TIMEDF, entry)
+            columns = ((name, data, missing, dtype)
+                       for name, dtype, (data, missing) in zip(_TM_KEYS, _TM_DTYPES, packed, strict=True))
+            return _integer_frame(columns, pd.RangeIndex(len(self)))
         packed,mask=_pddt_export(_snapshot_ticks(self.asi8),self.unit,self.tz,kind,entry, use_utc)
         missing = None if mask is None else _boolean_ticks(mask)
-        if kind >= _NUMERIC_TIMEDF:
-            count = len(packed) // 17
-            offset = 0
-            columns = {}
-            for name, dtype in zip(_TM_KEYS, _TM_DTYPES):
-                values = _read_ticks(packed, dtype, count=count, offset=offset)
-                columns[name] = _native_integer_array(values, dtype, missing)
-                offset += values.nbytes
-            return pd.DataFrame(columns, index=pd.RangeIndex(len(self)), copy=False)
         values=_read_ticks(packed, "float64" if kind in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP) else "int64")
         name=("seconds","microseconds","ordinal","timestamp")[kind]
         if kind not in (_NUMERIC_SECONDS,_NUMERIC_TIMESTAMP):
@@ -523,7 +456,22 @@ def _object_export(self,kind,entry,option=None,timespec=None):
             return np.asarray(values,dtype=object)
         return pd.Index(values,dtype=object if kind==_OBJECT_TZNAME else None,name="tzname" if kind==_OBJECT_TZNAME else self.name)
     except Exception as error:
-        _raise_argument_context(
-            error, entry, "locale" if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME) else "data",
-            option if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME) else self,
-        )
+        if kind == _OBJECT_ISOFORMAT:
+            _raise_argument_context(error, entry, "arguments", None)
+        if kind in (_OBJECT_MONTH_NAME, _OBJECT_WEEKDAY_NAME):
+            _raise_argument_context(error, entry, "locale", option)
+        _raise_argument_context(error, entry, "data", self)
+
+
+def _strftime(self, format: str) -> pd.Index:
+    try:
+        kind = type(format)
+        if kind is not str:
+            if not issubclass(kind,str):
+                raise _own_error(TypeError("must be a string; an empty string is allowed"),"format",format)
+            format = str.__str__(format)
+        values, surrogate = _pddt_strftime_index(self, format)
+        dtype = _strftime_dtype(surrogate)
+        return pd.Index(values, dtype=dtype, name=self.name)
+    except Exception as error:
+        _raise_argument_context(error,"Pddt.strftime","format",format)

@@ -8,18 +8,20 @@ import pytest
 
 from rstimes import Pddt
 
+pytestmark = pytest.mark.pandas
+
 
 @pytest.mark.parametrize("values", [[], [None], [None, None],
                                     ["2024-01-02T03:04:05.123456789", None]])
 def test_fraction_missing_output_is_float_nan_at_native_and_public_boundaries(values):
     """The private stub describes actual NaN values, not a None conversion."""
     import math
-    from rstimes._native import _pddt_strftime, _strftime_prepare
+    from rstimes._native import _pddt_strftime_index, _strftime_prepare
 
     source = Pddt(values, unit="ns", name="stamp")
     context = _strftime_prepare("%f")
     assert context.modified()
-    native, surrogate = _pddt_strftime(source.asi8.tobytes(), source.unit, source.tz, context)
+    native, surrogate = _pddt_strftime_index(source, "%f")
     assert not surrogate
     public = source.strftime("%f")
     assert public.name == "stamp" and public.dtype == pd.DatetimeIndex([]).strftime("%Y").dtype

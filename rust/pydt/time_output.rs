@@ -1,9 +1,10 @@
 //! DST, time tuples and calendar dictionaries.
 
 use super::epoch::from_us;
-use super::fields::{_pydt_stored_timezone, parts};
-use super::timezone::{utc_offset, wall_us};
+use super::fields::_pydt_stored_timezone;
 use crate::epoch::offset_us;
+use crate::host_zone::{utc_offset, wall_us};
+use crate::interop::datetime_parts as parts;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDateTime, PyTuple};
@@ -22,13 +23,11 @@ fn daylight<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<(Bound<'py, PyAny>,
 }
 
 /// Return the same legal duration after checking its actual value once.
-#[pyfunction]
 pub(super) fn _pydt_dst<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
     daylight(value).map(|(adjustment, _)| adjustment)
 }
 
 /// Ignore user-defined truthiness of timedelta subclasses.
-#[pyfunction]
 pub(super) fn _pydt_is_dst(value: &Bound<'_, PyDateTime>) -> PyResult<bool> {
     daylight(value).map(|(_, marker)| marker > 0)
 }
@@ -59,7 +58,6 @@ fn tuple_fields(value: &Bound<'_, PyDateTime>, utc: bool) -> PyResult<[i64; 9]> 
 }
 
 /// Build the standard tuple without reading datetime's foreign carrier duration.
-#[pyfunction]
 pub(super) fn _pydt_timetuple<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<Bound<'py, PyAny>> {
     static STRUCT_TIME: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
     let py = value.py();
@@ -79,7 +77,6 @@ pub(super) fn _pydt_timetuple<'py>(value: &Bound<'py, PyDateTime>) -> PyResult<B
 }
 
 /// Assemble a calendar dictionary without an intermediate time tuple.
-#[pyfunction]
 pub(super) fn _pydt_timedict<'py>(
     value: &Bound<'py, PyDateTime>,
     utc: bool,

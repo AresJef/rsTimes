@@ -3,7 +3,7 @@ use super::finish::PythonFailure;
 use crate::epoch::{Options as ReadOptions, Unit};
 use polars::prelude::*;
 use pyo3::prelude::*;
-use pyo3::types::{PyByteArray, PyBytes};
+use pyo3::types::PyBytes;
 use pyo3_polars::PySeries;
 use rstimes_polars::difference::*;
 type Epoch = Option<(i128, bool)>;
@@ -18,13 +18,8 @@ fn run_eager(
 }
 
 fn object_is_scalar(value: &Bound<'_, PyAny>, column: bool) -> PyResult<bool> {
-    let scalar = crate::date_input::InputRole::DateTarget.scalar(value, column)?;
-    if value.is_instance_of::<PyBytes>() || value.is_instance_of::<PyByteArray>() {
-        return Err(crate::error_context::type_error(
-            "byte strings are not date targets",
-        ));
-    }
-    Ok(scalar)
+    crate::date_input::reject_binary_buffer(value)?;
+    crate::date_input::InputRole::DateTarget.scalar(value, column)
 }
 
 fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
@@ -35,7 +30,6 @@ fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
         ignoretz: false,
         isoformat: true,
         strict: false,
-        iso_only: false,
         cfg: None,
         input_unit: Unit::Second,
     };
@@ -46,7 +40,7 @@ fn read_object(item: &Bound<'_, PyAny>) -> PyResult<Epoch> {
 fn read_object_column(
     value: &Bound<'_, PyAny>,
     count: Option<usize>,
-    mut push: impl FnMut(Epoch),
+    mut push: impl FnMut(Epoch) -> PyResult<()>,
 ) -> PyResult<()> {
     let length_error =
         || crate::error_context::value_error("target length must equal source length");
@@ -66,7 +60,7 @@ fn read_object_column(
         }
         push(read_object(&item).map_err(|error| {
             crate::error_context::item(value.py(), error, ENTRY, "dtobj", row, Some(&item), false)
-        })?);
+        })?)?;
         seen = row + 1;
     }
     if count.is_some_and(|count| count != seen) {
@@ -97,6 +91,7 @@ fn _pldt_diff_objects<'py>(
         } else {
             builder.append_null();
         }
+        Ok(())
     })?;
     let target = PySeries(builder.finish().into_series());
     Ok((target.into_pyobject(py)?.into_any(), false))
@@ -120,8 +115,14 @@ fn _pldt_diff_objects_eager(
                 crate::error_context::argument(py, error, ENTRY, "dtobj", value)
             })?)
         } else {
-            let mut epochs = Vec::new();
-            read_object_column(value, Some(source.len()), |value| epochs.push(value))?;
+            let capacity = super::input::builtin_len(value)
+                .map_or(source.len().min(16), |n| n.min(source.len()));
+            let mut epochs = super::finish::column_buffer(capacity)?;
+            read_object_column(value, Some(source.len()), |value| {
+                super::finish::reserve_item(&mut epochs)?;
+                epochs.push(value);
+                Ok(())
+            })?;
             values = epochs;
             EpochTargets::Slice(&values)
         };

@@ -9,6 +9,8 @@ from rstimes import Configs, Pydt
 from rstimes._core import formatting
 from rstimes.errors import ConfigError
 
+pytestmark = pytest.mark.dateutil
+
 
 def test_replace_checks_live_peers_after_index_callback():
     cfg = Configs()
