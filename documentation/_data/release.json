@@ -9,6 +9,20 @@
       "size": 7792951,
       "native": "rstimes/_native.cpython-313-darwin.so",
       "native_sha256": "76d571f60a4898f5734d86360531fca59166f433c432d2a037a6b972278b64b7"
+    },
+    "rstimes-2.0.0-cp314-cp314t-macosx_11_0_arm64.whl": {
+      "packagetype": "bdist_wheel",
+      "sha256": "9078a9b8688b440529d18a09fbe7cd9fbe7aff4659aaf5b0c108237e8fb8db39",
+      "size": 7776797,
+      "native": "rstimes/_native.cpython-314t-darwin.so",
+      "native_sha256": "e07ab3e980007b0303af9e61a0d527ed6b35d55f80220c63193018e48623457f"
+    },
+    "rstimes-2.0.0-cp315-cp315t-macosx_11_0_arm64.whl": {
+      "packagetype": "bdist_wheel",
+      "sha256": "5892c15133b3f26363b2d0bad5dfe668e77b2b5a50e2f98ba919d20587bb4b87",
+      "size": 7776003,
+      "native": "rstimes/_native.cpython-315t-darwin.so",
+      "native_sha256": "df26ca616385d1e88baa36194915d8247600043be33c187a0023d92dbcd0dd62"
     }
   },
   "common_package_files": {

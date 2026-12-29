@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "target_status": "bound_rsTimes_1.2.0",
+  "target_status": "local_candidate_rsTimes_2.0.0",
   "examples": [
     {
       "id": "install-check-distribution-version",
@@ -12575,7 +12575,7 @@
       "checks": [
         "assert type(expr) is pl.Expr",
         "assert frame.lazy().select(expr).collect_schema() == {'raw':pl.Datetime('us')}",
-        "for run in (lambda: frame.select(expr), lambda: frame.lazy().select(expr).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'Pldt.parse' in str(error) and 'day=30' in str(error)\n    else:\n        raise AssertionError('Malformed data was accepted')",
+        "for run in (lambda: frame.select(expr), lambda: frame.lazy().select(expr).collect()):\n    try:\n        run()\n    except pl.exceptions.PolarsError as error:\n        assert 'Expr.pldt.parse:' in str(error) and 'day=30' in str(error)\n    else:\n        raise AssertionError('Malformed data was accepted')",
         "permissive = pl.col('raw').pldt.parse(unit='us')",
         "for evaluated in (frame.select(permissive),frame.lazy().select(permissive).collect()):\n    assert evaluated['raw'].to_physical().to_list() == [1709164800000000]*2",
         "valid = frame.head(1)",

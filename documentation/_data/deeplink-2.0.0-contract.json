@@ -1934,7 +1934,7 @@
   ],
   "page_only": [
     {
-      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parser-interop.html#parser-date-to-midnight",
+      "source": "https://aresjef.github.io/rsTimes/2.0.0/guides/parser-interop.html#parser-date-to-midnight",
       "target": "https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parser-date-to-midnight",
       "receivers": [
         [
@@ -1944,7 +1944,7 @@
       ]
     },
     {
-      "source": "https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-one-date-string",
+      "source": "https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-one-date-string",
       "target": "https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-one-date-string",
       "receivers": [
         [
