@@ -4,7 +4,7 @@
   "status": "candidate",
   "description": "Local rsTimes 2.0.0 candidate.",
   "publication_allowed": false,
-  "source_commit": "00e015934ec25c8e80e8cc9566469d7d618d014c",
+  "source_commit": "b27225f710f0714689dca9bfa8a32913a735f898",
   "publication_stage": "redirect",
   "retained_versions": {
     "1.2.0": "retained-1.2.0.json",
