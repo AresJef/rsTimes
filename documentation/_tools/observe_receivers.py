@@ -67,37 +67,76 @@ class Instrument(ast.NodeTransformer):
         return self.attribute(node, False) if isinstance(node.ctx, ast.Load) else self.generic_visit(node)
 
     def visit_BinOp(self, node):
-        if type(node.op).__name__ not in OPERATORS:
+        kind = "TrueDiv" if isinstance(node.op, ast.Div) else type(node.op).__name__
+        if kind not in OPERATORS:
             return self.generic_visit(node)
         return self.helper("_audit_binary", node, self.visit(node.left), self.visit(node.right),
-                           ast.Constant(type(node.op).__name__), ast.Constant(node.lineno))
+                           ast.Constant(kind), ast.Constant(node.lineno))
 
 
-def native_operator(candidates, declined, kind):
-    """Infer native dispatch without replaying callbacks on the operands."""
+def loaded_member(module, name):
+    package = sys.modules.get(module)
+    return vars(package).get(name) if package is not None else None
+
+
+def native_operator(candidates, declined, kind, left, right, conversion_error):
+    """Attribute only known native protocols, without replaying an operand."""
+    if kind not in {"Add", "Sub"}:
+        return None
+    forward = OPERATORS[kind][0]
+    pydt = loaded_member("rstimes.pydt", "Pydt")
+    delta = loaded_member("rstimes.delta", "Delta")
+    numpy_date = loaded_member("numpy", "datetime64")
+    numpy_duration = loaded_member("numpy", "timedelta64")
+    relative = loaded_member("dateutil.relativedelta", "relativedelta")
+    pandas_duration = loaded_member("pandas", "Timedelta")
+    timestamp = loaded_member("pandas", "Timestamp")
+    nat = loaded_member("pandas", "NaT")
+
     for index, (slot, receiver, _, _) in enumerate(candidates):
         if index in declined:
             continue
-        if not isinstance(slot, (MethodDescriptorType, WrapperDescriptorType)):
-            # An opaque descriptor may have handled the operation itself.
-            return None
-        if index == 0 and len(candidates) == 2 and kind in {"Add", "Sub"}:
-            other_slot, other, _, _ = candidates[1]
-            # Temporal scalars defer to Delta's reflected numeric slots.
-            # datetime subtraction between two dates stays on the left.
-            delta = sys.modules.get("rstimes.delta")
-            numpy = sys.modules.get("numpy")
-            temporal = (date, timedelta)
-            if numpy is not None:
-                temporal += (vars(numpy).get("datetime64"), vars(numpy).get("timedelta64"))
-            if (delta is not None and vars(delta).get("Delta") in type(other).__mro__
-                    and any(cls in type(receiver).__mro__ for cls in temporal)
-                    and isinstance(other_slot, MethodDescriptorType)):
+        reflected = receiver is right and left is not right
+        operation = "__r" + forward[2:] if reflected else forward
+        other = left if reflected else right
+        bases = type(other).__mro__
+
+        def original(cls):
+            return (cls in type(receiver).__mro__
+                    and slot is inspect.getattr_static(cls, operation, None))
+
+        duration = timedelta in bases or numpy_duration in bases or relative in bases
+        if original(pydt):
+            if operation == "__rsub__":
+                # Inherited datetime slot, not Pydt's date/string parser.
+                return index if datetime in bases else None
+            if duration or (kind == "Sub" and (date in bases or str in bases)):
+                return index
+            # Pydt decodes NumPy dates before declining addition.
+            if numpy_date in bases and (kind == "Sub" or conversion_error):
+                return index
+            continue
+        if original(delta):
+            if delta in bases:
+                if not reflected:
+                    return index
                 continue
-            if (kind == "Add" and timedelta in type(receiver).__mro__
-                    and datetime in type(other).__mro__):
-                continue
-        return index
+            if duration or (nat is not None and other is nat):
+                return index
+            if (kind == "Add" or reflected) and (date in bases or numpy_date in bases):
+                return index
+            continue
+
+        # Only known, unmodified host slots may be passed over. In particular
+        # pandas Timedelta handles datetime addition but defers to Delta.
+        if not reflected and delta in bases and any(original(cls) for cls in (
+                date, datetime, timedelta, pandas_duration, timestamp, type(nat),
+                numpy_date, numpy_duration)):
+            continue
+        if (not reflected and kind == "Add" and pydt in bases
+                and (original(timedelta) or original(numpy_duration))):
+            continue
+        return None
     return None
 
 
@@ -436,12 +475,16 @@ class Observer:
                     break
 
         unsupported = False
+        conversion_error = False
         if watched:
             caller = sys._getframe()
             previous = sys.getprofile()
             sys.setprofile(called)
         try:
             result = execute(left, right)
+        except (ValueError, OverflowError):
+            conversion_error = True
+            raise
         except TypeError as error:
             # A TypeError raised inside an operand (including a timezone
             # callback) is different from CPython exhausting both slots.
@@ -454,7 +497,7 @@ class Observer:
                 sys.setprofile(previous)
                 del caller
             if tracked and winner is None and not unsupported:
-                winner = native_operator(candidates, declined, kind)
+                winner = native_operator(candidates, declined, kind, left, right, conversion_error)
             if winner is not None:
                 _, _, path, actor = candidates[winner]
                 self.record(path, actor, "operator", line)

@@ -392,6 +392,95 @@ class Broken(datetime):
         self.assertFalse(any(e["effect"] == "operator" and e["entry"] == forward
                              for e in audit.observations()))
 
+    def test_native_operator_foreign_operands(self):
+        from datetime import timedelta
+        import operator
+        import numpy as np
+        import pandas as pd
+        from rstimes import Delta, Pydt
+
+        class Right:
+            __radd__ = staticmethod(lambda other: 42)
+
+            @staticmethod
+            def __rsub__(other):
+                raise ValueError("reflected failure")
+
+        class CustomDelta(Delta):
+            __radd__ = staticmethod(lambda other: 42)
+
+        class CustomDuration(timedelta):
+            __add__ = staticmethod(lambda other: 42)
+
+        day = Pydt(2024, 1, 2)
+        change = Delta(days=1)
+        duration = pd.Timedelta(days=1)
+        dates = np.array([np.datetime64("2024-01-01", "D")])
+        inventory = [row["path"] for row in json.loads((DATA / "public-api.json").read_text())["entries"]]
+        observer = tool("observe_receivers")["Observer"]
+        for left, kind, right, expected in [
+            (day, "Add", pd.offsets.MonthEnd(), []),
+            (day, "Sub", pd.DateOffset(days=1), []),
+            (day, "Add", pd.NaT, []),
+            (day, "Add", dates, []),
+            (change, "Add", dates, []),
+            (day, "Add", Right(), []),
+            (day, "Sub", Right(), []),
+            (day, "Add", CustomDelta(), []),
+            (duration, "Add", change, ["rstimes.Delta.__radd__"]),
+            (duration, "Sub", change, ["rstimes.Delta.__rsub__"]),
+            (duration, "Add", day, []),
+            (CustomDuration(days=1), "Add", change, []),
+            (day, "Sub", pd.NaT, ["rstimes.Pydt.__sub__"]),
+            (change, "Sub", pd.NaT, ["rstimes.Delta.__sub__"]),
+        ]:
+            with self.subTest(left=type(left), kind=kind, right=type(right)):
+                audit = observer(inventory)
+                execute = operator.add if kind == "Add" else operator.sub
+                try:
+                    direct = execute(left, right)
+                except (TypeError, ValueError) as error:
+                    with self.assertRaises(type(error)):
+                        audit.binary(left, right, kind, 1)
+                else:
+                    result = audit.binary(left, right, kind, 1)
+                    self.assertIs(type(result), type(direct))
+                    if direct is pd.NaT:
+                        self.assertIs(result, direct)
+                    else:
+                        self.assertEqual(result, direct)
+                self.assertEqual([e["entry"] for e in audit.observations()
+                                  if e["effect"] == "operator"], expected)
+
+    def test_delta_has_no_scaling_slots(self):
+        import numpy as np
+        from rstimes import Delta
+
+        observer = tool("observe_receivers")
+        change = Delta(days=1)
+        for kind in ("Mul", "TrueDiv", "FloorDiv"):
+            name, execute = observer["OPERATORS"][kind]
+            paths = ["rstimes.Delta." + name, "rstimes.Delta.__r" + name[2:]]
+            for operand in (2, True, 1.5, np.array([2]), object()):
+                for left, right in ((change, operand), (operand, change)):
+                    with self.subTest(kind=kind, left=type(left), right=type(right)):
+                        audit = observer["Observer"](paths)
+                        with self.assertRaises(TypeError):
+                            execute(left, right)
+                        with self.assertRaises(TypeError):
+                            audit.binary(left, right, kind, 1)
+                        self.assertFalse(any(e["effect"] == "operator" for e in audit.observations()))
+
+    def test_true_division_in_visible_code(self):
+        observer = tool("observe_receivers")
+        for expression, method in [("dates / 2", "__truediv__"), ("2 / dates", "__rtruediv__")]:
+            with self.subTest(expression=expression):
+                path = "rstimes.Pldt." + method
+                source = "from rstimes import Pldt\ndates = Pldt([1], unit='us')\n" + expression
+                trace = observer["visible"](source, observer["Observer"]([path]), "division", "TypeError")
+                self.assertEqual(trace["exception"], "TypeError")
+                self.assertEqual([e["entry"] for e in trace["uses"] if e["effect"] == "operator"], [path])
+
     def test_numpy_delta_operator_results(self):
         from datetime import date, datetime
 
