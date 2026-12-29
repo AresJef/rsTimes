@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -22,6 +23,28 @@ def tool(name):
     return runpy.run_path(str(TOOLS / (name + ".py")))
 
 
+def test_rendered_pydt_signatures(tmp_path):
+    """Exercise the combined wheel and Sphinx environments in the integration suite."""
+    from bs4 import BeautifulSoup
+
+    docs = tmp_path / "documentation"
+    shutil.copytree(TOOLS.parent, docs, ignore=shutil.ignore_patterns("_stubs", "_migration"))
+    shutil.copyfile(TOOLS.parents[1] / "requirements-docs.txt", tmp_path / "requirements-docs.txt")
+    python = [sys.executable, "-I", "-B"]
+    subprocess.run([*python, TOOLS / "extract_stubs.py", "--output", docs / "_stubs"], check=True)
+    html = tmp_path / "html"
+    subprocess.run([*python, "-m", "sphinx", "-E", "-a", "-W", "-d", tmp_path / "doctrees",
+                    "-b", "html", docs, html], check=True)
+    page = html / "api/reference/rstimes/pydt/index.html"
+    signatures = BeautifulSoup(page.read_bytes(), "html.parser").select("dt.sig")
+    source = tool("_wheel_ast")["declarations"](PACKAGE / "pydt.pyi")
+    tool("public_types")["present"](source)
+    checker = tool("check_reader_copy")
+    expected = checker["pydt_parameters"](source)
+    assert len(signatures) == 120
+    assert not list(checker["signature_problems"](signatures, expected))
+
+
 class Pipeline(unittest.TestCase):
     def test_publication_stage(self):
         check = tool("check_site")["check_publication_stage"]
@@ -37,6 +60,28 @@ class Pipeline(unittest.TestCase):
         tree = ast.parse("import datetime as _dt\nfrom datetime import datetime, date as _date")
         tool("public_types")["present"](tree)
         self.assertEqual(ast.unparse(tree), "import datetime as _dt\nfrom datetime import date as _date")
+
+    def test_extracted_positional_receivers(self):
+        with TemporaryDirectory() as work, patch.object(sys, "argv", ["extract_stubs.py", "--output", work]):
+            tool("extract_stubs")
+            root = Path(work) / "rstimes"
+            pydt = ast.parse((root / "pydt.pyi").read_bytes())
+            delta = ast.parse((root / "delta.pyi").read_bytes())
+            parser = ast.parse((root / "parser.pyi").read_bytes())
+
+        methods = {node.name: node.args for node in ast.walk(pydt) if isinstance(node, ast.FunctionDef)}
+        for method, receiver in (("is_long_year", "self"), ("frommicroseconds", "cls")):
+            self.assertFalse(methods[method].posonlyargs)
+            self.assertEqual(methods[method].args[0].arg, receiver)
+        additions = [node.args for node in ast.walk(delta) if isinstance(node, ast.FunctionDef)
+                     and node.name == "__add__"]
+        self.assertTrue(additions)
+        for args in additions:
+            self.assertEqual([arg.arg for arg in args.posonlyargs], ["self", "o"])
+        short = [node.name for node in parser.body if isinstance(node, ast.FunctionDef)
+                 and len(node.args.posonlyargs) == 9 and not node.args.args
+                 and node.args.posonlyargs[-1].arg == "dtclass"]
+        self.assertCountEqual(short, ["parse", "parse_str"])
 
     def test_extracted_overload_descriptions(self):
         wheel = tool("_wheel_ast")

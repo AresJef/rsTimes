@@ -1,5 +1,6 @@
 """Regression tests for signatures and overload descriptions in rendered HTML."""
 
+import ast
 from pathlib import Path
 import runpy
 import unittest
@@ -16,6 +17,30 @@ def problems(html):
 
 
 class ReaderCopyTest(unittest.TestCase):
+    def test_positional_separator_requires_a_visible_operand(self):
+        for signature in ("is_long_year(/)", "frommicroseconds(/, us: datetime.tzinfo | str | None, tz=None)",
+                          'f<span class="sig-param">/</span>'):
+            with self.subTest(signature=signature):
+                self.assertEqual(problems(f'<dt class="sig" id="f">{signature}</dt>'),
+                                 [("f", "Leading positional-only separator")])
+        self.assertEqual(problems('<dt class="sig">__add__(o: DateResult, /)</dt>'), [])
+
+    def test_rendered_parameters_match_declarations_even_without_a_slash(self):
+        tree = ast.parse("""class Pydt:
+            @classmethod
+            def frommicroseconds(cls, /, us: SupportsIndex, tz: datetime.tzinfo | str | None = None): ...
+        """)
+        expected = CHECKER["pydt_parameters"](tree)
+        valid = ["us: SupportsIndex", "tz: datetime.tzinfo | str | None = None"]
+        for params in (valid, valid[::-1], ["us", valid[1]], ["us: datetime.tzinfo | str | None", "tz=None"],
+                       [valid[0], "tz: datetime.tzinfo | str | None"]):
+            with self.subTest(params=params):
+                fields = ", ".join(f'<em class="sig-param">{param}</em>' for param in params)
+                html = f'<dt class="sig" id="rstimes.pydt.Pydt.frommicroseconds">frommicroseconds({fields})</dt>'
+                tags = BeautifulSoup(html, "html.parser").select("dt.sig")
+                errors = list(CHECKER["signature_problems"](tags, expected))
+                self.assertEqual(len(errors), 0 if params == valid else 1, errors)
+
     def test_missing_move_in_rendered_html(self):
         gate = CHECKER["REGIONAL"]
 

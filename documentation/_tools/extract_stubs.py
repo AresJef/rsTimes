@@ -121,6 +121,19 @@ Raises
 {errors}"""
 
 
+def normalize_receivers(tree):
+    """Keep AutoAPI from leaving a leading slash after it hides self or cls."""
+    for owner in ast.walk(tree):
+        if not isinstance(owner, ast.ClassDef):
+            continue
+        for method in owner.body:
+            if not isinstance(method, ast.FunctionDef):
+                continue
+            positional = method.args.posonlyargs
+            if len(positional) == 1 and positional[0].arg in {"self", "cls"}:
+                method.args.args.insert(0, positional.pop())
+
+
 def merge_overloads(tree):
     # AutoAPI 3.9 keeps every signature but replaces the group docstring on
     # each declaration. Only the final shadow declaration needs the full text.
@@ -154,6 +167,7 @@ for name in ("__init__", "delta", "parser", "pydt", "pddt", "pldt", "errors"):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)):
             for_website(node, name)
     type_definitions[name] = present_public_types(tree)
+    normalize_receivers(tree)
     merge_overloads(tree)
     if name == 'pldt':
         namespaces = []
