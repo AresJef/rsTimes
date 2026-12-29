@@ -15,8 +15,8 @@ by the kind of failure you want to handle:
 - OverflowError: valid parsed dates whose year falls outside 1..9999 for narrow
   targets (datetime, Pydt, parse_str/parse with default or Pydt),
   Pddt.datetime() and Pddt.date exports, parse_to_epoch coordinate overflow,
-  Pldt.combine or Pldt.diff text overflow, arithmetic or calendar-shift
-  overflow, or container capacity limits. Direct component construction or
+  Pldt.combine, Pldt.pldt.diff, or Series.pldt.diff text overflow, arithmetic
+  or calendar-shift overflow, or container capacity limits. Direct component construction or
   replacement with an out-of-range calendar field (such as Pydt(10000, 1, 1) or
   dt.replace(year=10000)) raises ValueError instead, unless an integer argument
   itself exceeds the supported native integer range. Recover from overflow by
