@@ -16705,14 +16705,16 @@
         "full",
         "windows-full"
       ],
-      "expectation_basis": "The binary float 1.5 represents one second and 500000 microseconds exactly.",
+      "expectation_basis": "Binary float 1.5 (from Decimal or numpy.longdouble) and exact 1500000 integer microseconds all represent 1970-01-01T00:00:01.500000.",
       "scenarios": [
         "explicit-float",
         "seconds"
       ],
       "reviewed": true,
       "checks": [
-        "assert type(value) is Pydt and value == Pydt(1970, 1, 1, 0, 0, 1, 500000)"
+        "assert type(value) is Pydt and value == Pydt(1970, 1, 1, 0, 0, 1, 500000)",
+        "assert type(from_longdouble) is Pydt and from_longdouble == value",
+        "assert type(exact) is Pydt and exact == value"
       ]
     },
     {

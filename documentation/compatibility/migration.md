@@ -49,24 +49,35 @@ print(Pldt.fromseconds([1.0], unit="ms").to_physical().to_list())
 
 ### 2. `Decimal`, `Fraction`, `__float__`-only objects, booleans, and binary buffers are rejected
 
-Numeric and date inputs now reject `bool` / NumPy boolean scalars, `Decimal`, `Fraction`, complex numbers, objects implementing only `__float__`, and binary buffers (`bytes`, `bytearray`, `memoryview`) with `TypeError` before dispatch—including on empty inputs and as the outer argument to `Delta.apply_many`.
+Numeric and date inputs now reject `bool` / NumPy boolean scalars, `Decimal`, `Fraction`, complex numbers, standalone extended-precision floats (such as a `numpy.longdouble` type distinct from standard `float64`), objects implementing only `__float__`, and binary buffers (`bytes`, `bytearray`, `memoryview`) with `TypeError` before dispatch—including on empty inputs and as the outer argument to `Delta.apply_many`.
 
-Convert `Decimal` or `Fraction` explicitly before calling `rsTimes` (using `float(...)` when binary64 rounding is acceptable, or `int(...)` when exact integer ticks are required), and decode binary buffers to `str` first:
+Even on platforms (such as macOS ARM64) where `numpy.longdouble` displays `dtype('float64')`, it is still rejected with `TypeError` whenever it is a distinct extended-precision type rather than an alias for standard `float64` (only platforms where `numpy.longdouble` is itself an alias for a supported binary float type treat it as that type). Empty or all-`NaN` arrays with a distinct `numpy.longdouble` dtype also raise `TypeError` before column construction—they are not treated as empty sequences or missing values.
+
+Convert `Decimal`, `Fraction`, or distinct `numpy.longdouble` values explicitly before calling `rsTimes`: use `float(...)` (or `.astype(float)` for arrays) when 64-bit binary floating-point rounding is acceptable, and decode binary buffers to `str` first. Call `int(...)` directly **only when the value is already an exact integer count in the target unit**; to keep fractional values such as `Decimal("1.5")` seconds exact without silently truncating `0.5` seconds, first scale to a finer unit and confirm there is no remainder (for example `Pydt.frommicroseconds(1500000)`), or explicitly round or reject non-whole remainders:
 
 (upgrade-explicit-float-conversion)=
 ```python
 from decimal import Decimal
+import numpy as np
 from rstimes import Pydt
 
 # Before (1.2.0): Pydt.fromseconds(Decimal("1.5"))
-# After (2.0.0): convert explicitly
+# In 2.0.0, Decimal, Fraction, and distinct numpy.longdouble values raise TypeError.
+# Convert explicitly to float when 64-bit binary rounding is acceptable:
 value = Pydt.fromseconds(float(Decimal("1.5")))
+from_longdouble = Pydt.fromseconds(float(np.longdouble(1.5)))
+# Or scale to a finer unit once confirmed whole (do not truncate with int(Decimal("1.5"))):
+exact = Pydt.frommicroseconds(1500000)
 print(value.isoformat())
+print(from_longdouble.isoformat())
+print(exact.isoformat())
 ```
 
 **Output**
 
 ```text
+1970-01-01T00:00:01.500000
+1970-01-01T00:00:01.500000
 1970-01-01T00:00:01.500000
 ```
 
