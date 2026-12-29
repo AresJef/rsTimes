@@ -79,7 +79,7 @@ class RstimesError(Exception):
 
 
 class ParseError(RstimesError, ValueError):
-    """Raised when rsTimes cannot interpret date/time text under valid parsing rules.
+    """Raised when rsTimes cannot interpret text as a date or time under valid parsing rules.
 
     Parameters
     ----------

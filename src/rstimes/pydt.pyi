@@ -1,9 +1,4 @@
-"""Work with single microsecond-precision datetimes using Pydt calendar, boundary, and timezone helpers.
-
-Pydt subclasses datetime.datetime with microsecond precision (years 1..9999),
-direct IANA timezone name support, DST-safe calendar shifts, boundary and
-rounding helpers, and epoch constructors.
-"""
+"""Work with single microsecond-precision datetimes using Pydt calendar, boundary, and timezone helpers."""
 
 from __future__ import annotations
 
@@ -781,9 +776,8 @@ class Pydt(datetime):
 
         Unlike fromtimestamp (which converts a UTC POSIX instant into tz),
         fromseconds treats seconds as a naive calendar clock since
-        1970-01-01T00:00:00 and attaches tz directly without shifting the
-        clock. Floating inputs follow parse and floor toward negative infinity
-        to whole microseconds.
+        1970-01-01T00:00:00 and attaches tz directly without shifting the clock.
+        Floating inputs follow parse and round down to the earlier microsecond.
 
         Parameters
         ----------
