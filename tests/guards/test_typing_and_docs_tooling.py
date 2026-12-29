@@ -1451,10 +1451,16 @@ def _check_standalone_examples(tmp_path, monkeypatch, examples, *, strict=True):
 
     script = TOOLS / "check_public_docs.py"
     main = runpy.run_path(str(script))["main"]
-    source = (Path(rstimes.__file__).parent / "errors.py").read_text(encoding="utf-8")
-    end = source.index('"""', 3)
-    (tmp_path / "errors.py").write_text(source[:end] + "\n\n" + examples + "\n" + source[end:],
-                                        encoding="utf-8")
+    path = tmp_path / "errors.py"
+    source = f'''{examples!r}
+
+class ExampleError(Exception):
+    """Synthetic error."""
+'''
+    path.write_text(source, encoding="utf-8")
+    runtime = ModuleType("rstimes.errors")
+    exec(compile(source, str(path), "exec"), vars(runtime))
+    monkeypatch.setitem(sys.modules, runtime.__name__, runtime)
     monkeypatch.setattr(rstimes, "__file__", str(tmp_path / "__init__.py"))
     monkeypatch.setitem(main.__globals__, "_public_modules", lambda package: ("errors",))
     args = [str(script), "--evidence-dir", str(tmp_path)]
@@ -1510,17 +1516,36 @@ def test_standalone_accessor_registration(tmp_path, monkeypatch, register):
     assert report["failed_example_blocks"] == report["example_failures"] == int(not register)
 
 
-def test_wheel_verification_requires_standalone_examples():
-    tree = ast.parse((TOOLS / "verify_wheel.py").read_text(encoding="utf-8"))
-    commands = [
-        argument
-        for call in ast.walk(tree) if isinstance(call, ast.Call)
-        for argument in call.args if isinstance(argument, ast.List)
-        if any(isinstance(item, ast.Constant) and item.value == "tools/check_public_docs.py"
-               for item in ast.walk(argument))
-    ]
-    assert commands
-    for command in commands:
-        assert "--strict-standalone-examples" in [
-            item.value for item in command.elts if isinstance(item, ast.Constant)
-        ]
+def test_wheel_verification_requires_standalone_examples(tmp_path):
+    run_lane = runpy.run_path(str(TOOLS / "verify_wheel.py"))["_run_public_docs_lane"]
+    matrix = runpy.run_path(str(TOOLS / "distribution_manifest.py"))["release_matrix"]()
+    positions = [(row["platform"]["id"], row["python"]["minor"], row["python"]["free_threaded"])
+                 for row in matrix["include"]]
+    target = ("macos-arm64", "3.13", False)
+    assert target in positions
+    interpreter = tmp_path / "python"
+    commands = []
+
+    def environment(label, requirements):
+        assert Path(requirements).resolve() == (ROOT / "requirements-typing.txt").resolve()
+        return interpreter
+
+    def capture(label, argv):
+        commands.append(list(map(str, argv)))
+
+    for mode in ("full", "pilot", "public", "sdist"):
+        for position in [*positions, ("macos-arm64", "3.13", True)]:
+            commands.clear()
+            selected = run_lane(mode, *position, tmp_path, environment, capture)
+            if mode != "full" or position != target:
+                assert selected is None
+                assert not commands
+                continue
+            assert selected == interpreter
+            command, = commands
+            assert command[0] == str(interpreter)
+            assert set(command[1:3]) == {"-I", "-B"}
+            assert Path(command[3]).samefile(TOOLS / "check_public_docs.py")
+            assert "--strict-standalone-examples" in command[4:]
+            evidence = command.index("--evidence-dir", 4) + 1
+            assert Path(command[evidence]).resolve() == (tmp_path / "public-docs").resolve()

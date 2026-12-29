@@ -51,6 +51,17 @@ def _should_run_arrow_lane(mode: str, platform_id: str, python_minor: str, free_
     return mode == "full" and not free_threaded and platform_id == "linux-x86_64" and python_minor == "3.13"
 
 
+def _run_public_docs_lane(mode: str, platform_id: str, python_minor: str, free_threaded: bool,
+                          output: Path, environment, run) -> Path | None:
+    """Check examples in the typing environment and reuse it for the remaining checks."""
+    if mode != "full" or platform_id != "macos-arm64" or python_minor != "3.13" or free_threaded:
+        return None
+    typing = environment("typing", ROOT / "requirements-typing.txt")
+    run("public-docs", [typing, "-I", "-B", ROOT / "tools/check_public_docs.py",
+                        "--strict-standalone-examples", "--evidence-dir", output / "public-docs"])
+    return typing
+
+
 def _expected_arrow_version(path: Path) -> str:
     pins = [line.partition("#")[0].strip() for line in path.read_text(encoding="utf-8").splitlines()
             if re.match(r"\s*pyarrow\b", line, re.IGNORECASE)]
@@ -279,51 +290,50 @@ def main():
                 regress(arrow, "arrow")
                 receipt["arrow"] = _verify_arrow_junit(report)
                 save()
-            if not free_threaded and args.platform_id == "macos-arm64" and args.python_minor == "3.13":
-                typing = environment("typing", ROOT / "requirements-typing.txt")
-                run("public-docs", [typing, "-I", "-B", ROOT / "tools/check_public_docs.py",
-                                    "--strict-standalone-examples",
-                                    "--evidence-dir", output / "public-docs"])
-                # Only read the frozen upstream symbols. Its pandas<3 binary is
-                # never installed in the pandas3 product or typing environments.
-                oracle = ROOT / ".local/typing-oracle"
-                oracle.mkdir(parents=True, exist_ok=True)
-                run("typing-oracle-download", [typing, "-m", "pip", "download", "--index-url",
-                    "https://pypi.org/simple", "--only-binary=:all:", "--no-deps",
-                    "--dest", oracle, "cytimes==3.1.0"])
-                original, = oracle.glob("*.whl")
-                with zipfile.ZipFile(original) as archive:
-                    for name in archive.namelist():
-                        path = Path(name)
-                        if path.parent.as_posix() == "cytimes" and (path.suffix == ".pyi"
-                                or path.name in ("__init__.py", "errors.py")):
-                            target = oracle / path
-                            target.parent.mkdir(parents=True, exist_ok=True)
-                            target.write_bytes(archive.read(name))
-                for language in languages:
-                    run("public-typing-" + language, [typing, "-I", "-B", ROOT / "tools/check_typing.py",
-                        "--full", "--python-version", language, "--oracle-package", oracle / "cytimes",
-                        "--evidence-dir", output / ("typing-" + language)])
-                run("demo-manifest", [full, ROOT / "tools/distribution_manifest.py",
-                    "--directory", args.directory.resolve(), "--wheels", "1",
-                    "--sdists", str(len(list(args.directory.glob("*.tar.gz")))),
-                    "--output", output / "demo-distributions.json"])
-                # Explicit CI-only runtime selection; never modify caller processes.
-                runtime = ROOT / "demo/runtime.json"
-                original_bytes = runtime.read_bytes() if runtime.exists() else None
-                try:
-                    runtime.write_text(json.dumps({
-                        "environment": str(full.parent.parent.relative_to(ROOT)),
-                        "version": package_version,
-                        "release_manifest": str((output / "demo-distributions.json").relative_to(ROOT)),
-                        "selection": "ci_installed_wheel",
-                    }), encoding="utf-8")
-                    run("pddt-demo", [full, "-I", "-B", ROOT / "demo/pddt.py"])
-                finally:
-                    if original_bytes is None:
-                        runtime.unlink(missing_ok=True)
-                    else:
-                        runtime.write_bytes(original_bytes)
+
+        typing = _run_public_docs_lane(args.mode, args.platform_id, args.python_minor, free_threaded,
+                                       output, environment, run)
+        if typing is not None:
+            # Only read the frozen upstream symbols. Its pandas<3 binary is
+            # never installed in the pandas3 product or typing environments.
+            oracle = ROOT / ".local/typing-oracle"
+            oracle.mkdir(parents=True, exist_ok=True)
+            run("typing-oracle-download", [typing, "-m", "pip", "download", "--index-url",
+                "https://pypi.org/simple", "--only-binary=:all:", "--no-deps",
+                "--dest", oracle, "cytimes==3.1.0"])
+            original, = oracle.glob("*.whl")
+            with zipfile.ZipFile(original) as archive:
+                for name in archive.namelist():
+                    path = Path(name)
+                    if path.parent.as_posix() == "cytimes" and (path.suffix == ".pyi"
+                            or path.name in ("__init__.py", "errors.py")):
+                        target = oracle / path
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(archive.read(name))
+            for language in languages:
+                run("public-typing-" + language, [typing, "-I", "-B", ROOT / "tools/check_typing.py",
+                    "--full", "--python-version", language, "--oracle-package", oracle / "cytimes",
+                    "--evidence-dir", output / ("typing-" + language)])
+            run("demo-manifest", [full, ROOT / "tools/distribution_manifest.py",
+                "--directory", args.directory.resolve(), "--wheels", "1",
+                "--sdists", str(len(list(args.directory.glob("*.tar.gz")))),
+                "--output", output / "demo-distributions.json"])
+            # Explicit CI-only runtime selection; never modify caller processes.
+            runtime = ROOT / "demo/runtime.json"
+            original_bytes = runtime.read_bytes() if runtime.exists() else None
+            try:
+                runtime.write_text(json.dumps({
+                    "environment": str(full.parent.parent.relative_to(ROOT)),
+                    "version": package_version,
+                    "release_manifest": str((output / "demo-distributions.json").relative_to(ROOT)),
+                    "selection": "ci_installed_wheel",
+                }), encoding="utf-8")
+                run("pddt-demo", [full, "-I", "-B", ROOT / "demo/pddt.py"])
+            finally:
+                if original_bytes is None:
+                    runtime.unlink(missing_ok=True)
+                else:
+                    runtime.write_bytes(original_bytes)
         tests = receipt["tests"]
         gil = tests["pd3"]["gil"]
         expected_gil = not free_threaded
