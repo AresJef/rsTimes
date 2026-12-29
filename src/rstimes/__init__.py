@@ -1,4 +1,4 @@
-"""Parse, shift, and inspect dates and timestamps across Python, pandas, and Polars."""
+"""Pick Pydt for single dates, Delta for shifts, parse functions for inputs, or lazy Pddt/Pldt for columns."""
 
 from . import errors
 from .pydt import Pydt

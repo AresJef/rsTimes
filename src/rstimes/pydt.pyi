@@ -1,4 +1,9 @@
-"""Work with a single microsecond-precision datetime using calendar and timezone helpers."""
+"""Work with single microsecond-precision datetimes using Pydt calendar, boundary, and timezone helpers.
+
+Pydt subclasses datetime.datetime with microsecond precision (years 1..9999),
+direct IANA timezone name support, DST-safe calendar shifts, boundary and
+rounding helpers, and epoch constructors.
+"""
 
 from __future__ import annotations
 
@@ -58,17 +63,22 @@ class Pydt(datetime):
     Parameters
     ----------
     year, month, day : int, default 1
-        Calendar date fields (year 1..9999, month 1..12, day 1..31). Booleans
-        and floats are rejected.
+        Calendar date fields (year 1..9999, month 1..12, day 1..31). Accepts
+        Python int and objects implementing __index__ (read once). Booleans,
+        floats (including 1.0), strings, and binary buffers are rejected.
     hour, minute, second, microsecond : int, default 0
         Clock fields (hour 0..23, minute 0..59, second 0..59, microsecond
-        0..999999). Booleans and floats are rejected.
+        0..999999). Accepts Python int and __index__ objects (read once);
+        booleans and floats are rejected.
     tzinfo : datetime.tzinfo | str | None, default None
-        Timezone object or IANA name (resolved via ZoneInfo). None creates a
-        naive Pydt. Nonexistent regional local times raise ValueError.
+        Timezone object or IANA name (resolved via ZoneInfo). Keys must be
+        valid UTF-8 up to 128 bytes and at most 64 '/'-separated segments,
+        without path traversal or reserved device names. None creates a naive
+        Pydt. Nonexistent regional local times raise ValueError.
     fold : int | bool, default 0
         Selects the earlier (0) or later (1) occurrence of an ambiguous
-        repeated local time. Does not make a nonexistent local time valid.
+        repeated local time (accepts 0/1 integers, __index__, or booleans).
+        Does not make a nonexistent local time valid.
 
     Returns
     -------
@@ -78,17 +88,39 @@ class Pydt(datetime):
     Raises
     ------
     TypeError
-        A date/clock field is not an int (booleans rejected), fold has an
-        unsupported type, or tzinfo is neither None, tzinfo, nor str.
+        A date/clock field is a bool, a float, or does not implement
+        __index__; fold has an unsupported type; or tzinfo is neither None,
+        tzinfo, nor str.
     ValueError
         The calendar date is invalid, fold is an integer other than 0 or 1,
-        the IANA timezone name is unknown, or the local time does not exist in
-        a regional timezone.
+        the IANA timezone key is invalid or unknown, or the local time does
+        not exist in a regional timezone.
     OverflowError
         An integer argument exceeds the supported range.
 
     Notes
     -----
+    - Calling convention: native calendar, boundary, timezone, arithmetic, and
+      factory methods accept self (or cls) as positional-only (/). Call them
+      as dt.is_year(2024), dt.is_year(year=2024), or Pydt.is_year(dt, 2024);
+      passing self=dt or cls=Pydt as a keyword raises TypeError.
+    - Inheritance and return types: Pydt is a true datetime.datetime subclass.
+      Overridden date-producing methods (to_*, add, sub, replace, __replace__,
+      astimezone, tz_*, round, ceil, floor, snap, fsp, normalize, combine,
+      parse, strptime, now, today, utcnow, from*, and +/- with durations)
+      return the same Pydt subclass. Subtracting another date or datetime
+      returns datetime.timedelta. Inherited standard-library methods that Pydt
+      does not override (such as date, time, timetz, isoformat, utcoffset,
+      tzname, timestamp, toordinal, isocalendar, weekday, and isoweekday)
+      delegate directly to Python's datetime.datetime.
+    - Epoch factory comparison (same value 1):
+      fromtimestamp(1, tz) converts UTC instant +1 s into tz (ties-to-even to
+      us); fromseconds(1, tz) reads naive seconds and attaches tz without
+      conversion (floats floored to us); frommicroseconds(1, tz) reads exact
+      integer microseconds and attaches tz without conversion; root
+      rstimes.from_unix_ms(1) returns a standard UTC datetime from exact
+      integer milliseconds. All reject bool, Decimal, Fraction, binary
+      buffers, and __float__-only objects.
     - Calendar moves (to_month, to_year, add, sub) clamp days to shorter
       months, prefer the original UTC offset on repeated local times, and
       choose an existing local time across DST gaps.
@@ -106,6 +138,16 @@ class Pydt(datetime):
     '2024-02-29T00:00:00'
     >>> Pydt(2024, 5, 7, 12, tzinfo="Asia/Shanghai").tz_convert("UTC").hour
     4
+
+    >>> from rstimes import Pydt, from_unix_ms
+    >>> Pydt.fromtimestamp(1, "Asia/Shanghai").isoformat()
+    '1970-01-01T08:00:01+08:00'
+    >>> Pydt.fromseconds(1, "Asia/Shanghai").isoformat()
+    '1970-01-01T00:00:01+08:00'
+    >>> Pydt.frommicroseconds(1, "Asia/Shanghai").isoformat()
+    '1970-01-01T00:00:00.000001+08:00'
+    >>> from_unix_ms(1).isoformat()
+    '1970-01-01T00:00:00.001000+00:00'
     """
 
     def isoyear(self, /) -> int:
@@ -140,10 +182,14 @@ class Pydt(datetime):
     def is_year(self, /, year: SupportsIndex) -> bool:
         """Return True if this datetime's calendar year equals year.
 
+        Call as dt.is_year(2024) or Pydt.is_year(dt, 2024); self is
+        positional-only (passing self= raises TypeError).
+
         Parameters
         ----------
         year : int
-            Calendar year to compare against. Booleans and floats are rejected.
+            Calendar year to compare against. Accepts int and __index__
+            objects (read once); booleans and floats are rejected.
 
         Returns
         -------
@@ -153,7 +199,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            year is not an int (booleans are rejected).
+            year is a bool, a float, or does not implement __index__.
         OverflowError
             year exceeds the supported integer range.
         """
@@ -168,7 +214,8 @@ class Pydt(datetime):
         Parameters
         ----------
         year : int
-            Target year in 1 through 9999. Booleans and floats are rejected.
+            Target year in 1 through 9999. Accepts int and __index__ objects
+            (read once); booleans and floats are rejected.
 
         Returns
         -------
@@ -179,7 +226,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            year is not an int (booleans are rejected).
+            year is a bool, a float, or does not implement __index__.
         ValueError
             year is outside 1..9999.
         OverflowError
@@ -204,8 +251,9 @@ class Pydt(datetime):
         Parameters
         ----------
         quarter : int
-            Quarter number to compare against (1 through 4). Non-matching
-            integers return False; booleans and floats raise TypeError.
+            Quarter number to compare against (1 through 4). Accepts int and
+            __index__ objects (read once); non-matching integers return False,
+            while booleans and floats raise TypeError.
 
         Returns
         -------
@@ -215,7 +263,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            quarter is not an int (booleans are rejected).
+            quarter is a bool, a float, or does not implement __index__.
         OverflowError
             quarter exceeds the supported integer range.
         """
@@ -227,9 +275,10 @@ class Pydt(datetime):
         Parameters
         ----------
         month : int | str
-            Month number (1..12) or a month name in rsTimes's default
-            vocabulary (for example, "Feb" or "February"). Non-matching
-            integers return False; unknown or empty names raise ValueError.
+            Month number (1..12, accepting int or __index__ read once) or a
+            month name in rsTimes's default vocabulary (for example, "Feb" or
+            "February"). Non-matching integers return False; unknown or empty
+            names raise ValueError.
 
         Returns
         -------
@@ -239,7 +288,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month is neither an int nor a str (booleans are rejected).
+            month is a bool, a float, or neither an integer index nor a str.
         ValueError
             month is an unknown or empty month name.
         OverflowError
@@ -253,10 +302,10 @@ class Pydt(datetime):
         Parameters
         ----------
         weekday : int | str
-            Weekday number (0=Monday through 6=Sunday) or a weekday name in
-            rsTimes's default vocabulary (for example, "Mon" or "Monday").
-            Non-matching integers return False; unknown or empty names raise
-            ValueError.
+            Weekday number (0=Monday through 6=Sunday, accepting int or
+            __index__ read once) or a weekday name in rsTimes's default
+            vocabulary (for example, "Mon" or "Monday"). Non-matching integers
+            return False; unknown or empty names raise ValueError.
 
         Returns
         -------
@@ -266,7 +315,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            weekday is neither an int nor a str (booleans are rejected).
+            weekday is a bool, a float, or neither an integer index nor a str.
         ValueError
             weekday is an unknown or empty weekday name.
         OverflowError
@@ -280,8 +329,9 @@ class Pydt(datetime):
         Parameters
         ----------
         day : int
-            Day of month to compare against. Non-matching integers return
-            False; booleans and floats raise TypeError.
+            Day of month to compare against. Accepts int and __index__ objects
+            (read once); non-matching integers return False, while booleans and
+            floats raise TypeError.
 
         Returns
         -------
@@ -291,7 +341,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is not an int (booleans are rejected).
+            day is a bool, a float, or does not implement __index__.
         OverflowError
             day exceeds the supported integer range.
         """
@@ -465,11 +515,15 @@ class Pydt(datetime):
         ----------
         year, month, day : int, default 1
             Calendar date fields (year 1..9999, month 1..12, day 1..31).
+            Accepts int and __index__ objects (read once); booleans and floats
+            are rejected.
         hour, minute, second, microsecond : int, default 0
-            Clock fields (0..23, 0..59, 0..59, 0..999999).
+            Clock fields (0..23, 0..59, 0..59, 0..999999). Accepts int and
+            __index__ objects (read once); booleans and floats are rejected.
         tzinfo : datetime.tzinfo | str | None, default None
-            Timezone object or IANA name (resolved via ZoneInfo). Nonexistent
-            regional local times raise ValueError.
+            Timezone object or IANA name (resolved via ZoneInfo, up to 128
+            UTF-8 bytes and 64 '/'-separated segments). Nonexistent regional
+            local times raise ValueError.
         fold : int | bool, default 0
             0 (earlier) or 1 (later) occurrence of a repeated local time.
 
@@ -481,8 +535,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field, fold, or tzinfo has an unsupported type (booleans rejected
-            for date/clock fields).
+            A field, fold, or tzinfo has an unsupported type (booleans and
+            floats rejected for date/clock fields).
         ValueError
             The date, fold value (not 0 or 1), timezone name, or regional local
             time is invalid.
@@ -514,7 +568,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            offset or day is not an int (booleans are rejected).
+            offset or day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -625,12 +679,13 @@ class Pydt(datetime):
 
     @classmethod
     def today(cls) -> Self:
-        """Return the current local date and time without a timezone.
+        """Return the current local date and time as a naive Pydt.
 
         Returns
         -------
         Pydt
-            An immutable Pydt value of the same subclass.
+            Current local wall clock as an immutable instance of cls without a
+            timezone.
         """
         ...
 
@@ -710,8 +765,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            ordinal is not an int (booleans rejected), or tz has an unsupported
-            type.
+            ordinal is a bool, a float, or does not implement __index__, or tz
+            has an unsupported type.
         ValueError
             ordinal is outside 1..3652059, tz is invalid, or midnight does not
             exist in tz.
@@ -724,13 +779,20 @@ class Pydt(datetime):
     def fromseconds(cls, /, seconds: _BinaryNumber, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build from naive epoch seconds since 1970-01-01, attaching tz without conversion.
 
-        Floating inputs follow parse and round down to the earlier microsecond.
+        Unlike fromtimestamp (which converts a UTC POSIX instant into tz),
+        fromseconds treats seconds as a naive calendar clock since
+        1970-01-01T00:00:00 and attaches tz directly without shifting the
+        clock. Floating inputs follow parse and floor toward negative infinity
+        to whole microseconds.
 
         Parameters
         ----------
         seconds : int | float
-            Seconds since 1970-01-01T00:00:00. Booleans, strings, and byte
-            strings are rejected.
+            Seconds since 1970-01-01T00:00:00. Accepts Python int, __index__
+            objects (read once), and standard binary floats (Python float and
+            supported binary floating-point scalars). Rejects bool, str,
+            binary buffers (bytes, bytearray, memoryview), Decimal, Fraction,
+            and objects with only __float__.
         tz : datetime.tzinfo | str | None, default None
             Optional timezone object or IANA name attached to the resulting
             wall clock without converting it. Nonexistent regional local times
@@ -744,18 +806,20 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            seconds is bool/str/bytes or not numeric, or tz has an unsupported
-            type.
+            seconds is bool, str, a binary buffer, Decimal, Fraction, or an
+            unsupported numeric type; or tz has an unsupported type.
         ValueError
-            seconds is NaN, tz is invalid or the local time does not exist in tz.
+            seconds is NaN, tz is invalid, or the local time does not exist in
+            tz.
         OverflowError
-            The microsecond conversion overflows or the year falls outside 1..9999.
+            seconds is infinite, the microsecond conversion overflows, or the
+            year falls outside 1..9999.
 
         Examples
         --------
         >>> from rstimes import Pydt
-        >>> Pydt.fromseconds(0, "Asia/Shanghai").isoformat()
-        '1970-01-01T00:00:00+08:00'
+        >>> Pydt.fromseconds(1, "Asia/Shanghai").isoformat()
+        '1970-01-01T00:00:01+08:00'
         >>> Pydt.fromseconds(-0.000001).tomicroseconds()
         -1
         """
@@ -765,11 +829,16 @@ class Pydt(datetime):
     def frommicroseconds(cls, /, us: SupportsIndex, tz: _dt.tzinfo | str | None=None) -> Self:
         """Build from exact integer epoch microseconds since 1970-01-01, attaching tz without conversion.
 
+        Accepts exact integers only (no floating-point rounding). Unlike
+        fromtimestamp, attaches tz directly to the decoded wall clock without
+        UTC conversion.
+
         Parameters
         ----------
         us : int
-            Whole microseconds since 1970-01-01T00:00:00. Booleans, floats, and
-            strings are rejected.
+            Whole microseconds since 1970-01-01T00:00:00. Accepts Python int
+            and __index__ objects (read once); booleans, floats (including
+            1.0), Decimal, Fraction, strings, and binary buffers are rejected.
         tz : datetime.tzinfo | str | None, default None
             Optional timezone object or IANA name attached to the resulting
             wall clock without converting it. Nonexistent regional local times
@@ -783,7 +852,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            us is not an int (booleans rejected), or tz has an unsupported type.
+            us is a bool, a float, a binary buffer, or does not implement
+            __index__; or tz has an unsupported type.
         ValueError
             tz is invalid, or the local time does not exist in tz.
         OverflowError
@@ -792,10 +862,10 @@ class Pydt(datetime):
         Examples
         --------
         >>> from rstimes import Pydt
+        >>> Pydt.frommicroseconds(1, "Asia/Shanghai").isoformat()
+        '1970-01-01T00:00:00.000001+08:00'
         >>> Pydt.frommicroseconds(-1).isoformat()
         '1969-12-31T23:59:59.999999'
-        >>> Pydt.frommicroseconds(1).tomicroseconds()
-        1
         """
         ...
 
@@ -803,18 +873,22 @@ class Pydt(datetime):
     def fromtimestamp(cls, /, ts: _BinaryNumber, tz: _dt.tzinfo | str | None=None) -> Self:  # pyright: ignore[reportIncompatibleMethodOverride] -- TY041; see tests/typing/pyright_exceptions.json.
         """Convert a POSIX timestamp (seconds since UTC epoch) to tz or naive local time.
 
-        Unlike fromseconds, fromtimestamp interprets ts as a UTC instant and
-        converts it into tz (or the process local timezone via the shared local
+        Unlike fromseconds and frommicroseconds (which attach tz without
+        conversion), fromtimestamp interprets ts as a UTC instant and converts
+        it into tz (or the process local timezone via the shared local
         timezone service when tz is None), without relying on OS CRT timestamp
-        limits.
+        limits. For exact integer UTC milliseconds returning standard
+        datetime, see rstimes.from_unix_ms.
 
         Parameters
         ----------
         ts : int | float
             POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
-            nearest microsecond (ties to even). Accepts integers, valid index
-            objects, Python floats and NumPy float16/32/64. Rejects booleans,
-            strings, binary buffers, Decimal, Fraction and objects with only __float__.
+            nearest microsecond (ties to even). Accepts Python int, __index__
+            objects (read once), and standard binary floats (Python float and
+            supported binary floating-point scalars). Rejects booleans,
+            strings, binary buffers (bytes, bytearray, memoryview), Decimal,
+            Fraction, and objects with only __float__.
         tz : datetime.tzinfo | str | None, default None
             Target timezone object or IANA name. None converts through the
             process local timezone (resolved after ts is validated) and returns
@@ -828,7 +902,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            ts is a bool or not numeric, or tz has an unsupported type.
+            ts is a bool, a binary buffer, Decimal, Fraction, or an
+            unsupported numeric type; or tz has an unsupported type.
         ValueError
             ts is NaN, tz is invalid, or local timezone data is unavailable.
         OverflowError
@@ -849,9 +924,11 @@ class Pydt(datetime):
         ----------
         ts : int | float
             POSIX seconds since 1970-01-01T00:00:00Z, rounded once to the
-            nearest microsecond (ties to even). Accepts integers, valid index
-            objects, Python floats and NumPy float16/32/64. Rejects booleans,
-            strings, binary buffers, Decimal, Fraction and objects with only __float__.
+            nearest microsecond (ties to even). Accepts Python int, __index__
+            objects (read once), and standard binary floats (Python float and
+            supported binary floating-point scalars). Rejects booleans,
+            strings, binary buffers (bytes, bytearray, memoryview), Decimal,
+            Fraction, and objects with only __float__.
 
         Returns
         -------
@@ -861,7 +938,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            ts is a bool or not numeric.
+            ts is a bool, a binary buffer, Decimal, Fraction, or an
+            unsupported numeric type.
         ValueError
             ts is NaN.
         OverflowError
@@ -932,8 +1010,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            year, week, or weekday is not an int (booleans rejected), or tz has
-            an unsupported type.
+            year, week, or weekday is a bool, a float, or does not implement
+            __index__, or tz has an unsupported type.
         ValueError
             year is outside 1..9999, week or weekday is below 1, tz is invalid,
             or the local time does not exist in tz.
@@ -966,8 +1044,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            year or doy is not an int (booleans rejected), or tz has an
-            unsupported type.
+            year or doy is a bool, a float, or does not implement __index__, or
+            tz has an unsupported type.
         ValueError
             year is outside 1..9999, doy is below 1, or midnight does not exist
             in tz.
@@ -1108,7 +1186,7 @@ class Pydt(datetime):
         ...
 
     def __replace__(self, **changes: Unpack[_ReplaceFields]) -> Self:
-        """Support `copy.replace(value, **changes)` using the same rules as replace().
+        """Return a new Pydt for copy.replace(value, **changes) using replace() rules.
 
         Parameters
         ----------
@@ -1279,8 +1357,8 @@ class Pydt(datetime):
         utc : bool, default False
             True subtracts the UTC offset of an aware Pydt to measure UTC epoch
             microseconds. False measures local wall-clock fields directly.
-            Naive values use their clock fields in both modes. Only bool values
-            are accepted.
+            Naive values use their clock fields in both modes. Accepts Python
+            bool and NumPy boolean scalars only.
 
         Returns
         -------
@@ -1312,8 +1390,8 @@ class Pydt(datetime):
         utc : bool, default False
             True subtracts the UTC offset of an aware Pydt to measure UTC epoch
             seconds. False measures local wall-clock fields directly. Naive
-            values use their clock fields in both modes. Only bool values are
-            accepted.
+            values use their clock fields in both modes. Accepts Python bool
+            and NumPy boolean scalars only.
 
         Returns
         -------
@@ -1494,7 +1572,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            An argument is not an int (booleans rejected).
+            An argument is a bool, a float, or does not implement __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1524,7 +1602,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month or day is not an int (booleans rejected).
+            month or day is a bool, a float, or does not implement __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1553,7 +1631,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month or day is not an int (booleans rejected).
+            month or day is a bool, a float, or does not implement __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1583,7 +1661,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            month or day is not an int (booleans rejected).
+            month or day is a bool, a float, or does not implement __index__.
         ValueError
             month is outside 1..3 or day is outside 1..31.
         OverflowError
@@ -1615,8 +1693,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            offset is not an int, or weekday has an unsupported type (booleans
-            rejected).
+            offset is a bool, a float, or does not implement __index__, or
+            weekday has an unsupported type (booleans rejected).
         ValueError
             weekday is outside 0..6 or is an unknown name.
         OverflowError
@@ -1726,7 +1804,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is not an int (booleans rejected).
+            day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -1753,7 +1831,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is not an int (booleans rejected).
+            day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -1781,7 +1859,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            day is not an int (booleans rejected).
+            day is a bool, a float, or does not implement __index__.
         ValueError
             day is outside 1..31.
         OverflowError
@@ -1908,7 +1986,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            offset is not an int (booleans rejected).
+            offset is a bool, a float, or does not implement __index__.
         OverflowError
             offset or the resulting date falls outside years 1..9999.
         """
@@ -2000,7 +2078,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field is not an int (booleans and strings rejected).
+            A field is a bool, a float, a str, or does not implement __index__.
         ValueError
             A field is outside its valid range.
         OverflowError
@@ -2044,7 +2122,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field is not an int (booleans and strings rejected).
+            A field is a bool, a float, a str, or does not implement __index__.
         ValueError
             A field is outside its valid range.
         OverflowError
@@ -2089,7 +2167,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A field is not an int (booleans and floats rejected).
+            A field is a bool, a float, or does not implement __index__.
         ValueError
             A field is outside its valid range.
         OverflowError
@@ -2516,7 +2594,7 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            precision is not an int (booleans rejected).
+            precision is a bool, a float, or does not implement __index__.
         ValueError
             precision is negative.
         OverflowError
@@ -2552,7 +2630,7 @@ class Pydt(datetime):
         ...
 
     def is_local(self) -> bool:
-        """Return True if this datetime uses the process-local timezone.
+        """Return True if this Pydt uses the process-local timezone.
 
         Returns
         -------
@@ -2792,8 +2870,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            An argument is not an int (booleans, floats, and None are
-            rejected; use Delta for fractional durations).
+            An argument is a bool, a float, None, or does not implement
+            __index__ (use Delta for fractional durations).
         OverflowError
             An argument or the shifted date falls outside years 1..9999.
         """
@@ -2832,8 +2910,8 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            An argument is not an int (booleans, floats, and None are
-            rejected; use Delta for fractional durations).
+            An argument is a bool, a float, None, or does not implement
+            __index__ (use Delta for fractional durations).
         OverflowError
             An argument or the shifted date falls outside years 1..9999.
         """
@@ -3070,7 +3148,7 @@ class Pydt(datetime):
         ...
 
     def is_past(self) -> bool:
-        """Return whether this value is before the current instant.
+        """Return True if this Pydt is strictly before the current instant.
 
         Values with a UTC offset are compared as real instants, including repeated
         local times during a clock change. Values with no effective UTC offset
@@ -3084,7 +3162,7 @@ class Pydt(datetime):
         ...
 
     def is_future(self) -> bool:
-        """Return whether this value is after the current instant.
+        """Return True if this Pydt is strictly after the current instant.
 
         Values with a UTC offset are compared as real instants, including repeated
         local times during a clock change. Values with no effective UTC offset
@@ -3098,7 +3176,7 @@ class Pydt(datetime):
         ...
 
     def __repr__(self) -> str:
-        """Return this class name and its date, clock, timezone and fold fields.
+        """Return this class name and its date, clock, timezone, and fold fields.
 
         Returns
         -------
@@ -3145,7 +3223,7 @@ class Pydt(datetime):
         ...
 
     def __format__(self, fmt: str) -> str:
-        """Format this Pydt using an empty specification (isoformat) or a strftime format.
+        """Format this Pydt as ISO text when fmt is empty, or with strftime otherwise.
 
         Parameters
         ----------
@@ -3209,10 +3287,14 @@ class Pydt(datetime):
     ) -> None:
         """Restore subclass __dict__ and slot attributes without modifying date fields.
 
+        Validates container and key types separately from structural length,
+        version, and field values. Only unpickle Pydt payloads from trusted
+        sources.
+
         Parameters
         ----------
         state : dict[str, object] | tuple[dict[str, object] | None, dict[str, object] | None] | None
-            None, an attribute dictionary, or a (dict_state, slot_state) pair.
+            None, an attribute dictionary, or a 2-tuple (dict_state, slot_state).
 
         Returns
         -------
@@ -3223,14 +3305,21 @@ class Pydt(datetime):
         Raises
         ------
         TypeError
-            A state container has the wrong type or a key is not a string.
+            The outer state is neither None, dict, nor tuple; a nested
+            dict_state or slot_state container has the wrong type (for example,
+            ([], None)); or an attribute key is not a str (for example,
+            (None, {1: "x"})).
         ValueError
-            A state tuple has the wrong length.
+            A state tuple does not have length 2, a restored pickle payload
+            uses an unsupported version, or a restored field value (such as
+            fold) is invalid.
         """
         ...
 
     def isoweekday(self) -> int:
         """Return the ISO weekday (1=Monday through 7=Sunday).
+
+        Inherited directly from Python's datetime.datetime.
 
         Returns
         -------
@@ -3256,6 +3345,8 @@ class Pydt(datetime):
 
     def weekday(self) -> int:
         """Return the day of the week (0=Monday through 6=Sunday).
+
+        Inherited directly from Python's datetime.datetime.
 
         Returns
         -------

@@ -1,4 +1,4 @@
-"""Parse date and time values, epoch ticks, and standalone numeric text."""
+"""Parse date text (parse_str), mixed scalars (parse), epoch ticks (parse_to_epoch), or standalone numbers."""
 # Native readers recognize pandas and Polars types from already loaded modules,
 # without importing optional dependencies or requiring an adapter.
 from ._native import Configs, parse_str, parse, parse_to_epoch, parse_to_integer, parse_to_float

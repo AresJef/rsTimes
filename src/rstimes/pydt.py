@@ -1,4 +1,4 @@
-"""Work with a single microsecond-precision datetime using calendar and timezone helpers."""
+"""Work with single microsecond-precision datetimes using Pydt calendar, boundary, and timezone helpers."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ class Pydt(_PydtBase):
 
     @classmethod
     def today(cls):
-        """Return the current local date and time without a timezone."""
+        """Return the current local date and time as a naive Pydt."""
         try:
             return cls.now()
         except Exception as error:
@@ -121,7 +121,7 @@ class Pydt(_PydtBase):
             _raise_argument_context(error, 'Pydt.replace', 'arguments', None)
 
     def __replace__(self, **changes):
-        """Support `copy.replace(value, **changes)` using the same rules as replace()."""
+        """Return a new Pydt for copy.replace(value, **changes) using replace() rules."""
         replace = None
         try:
             replace = self.replace
@@ -159,28 +159,28 @@ class Pydt(_PydtBase):
             _raise_argument_context(error, 'Pydt.tz_available', 'arguments', None)
 
     def is_local(self):
-        """Return True if this datetime uses the process-local timezone."""
+        """Return True if this Pydt uses the process-local timezone."""
         try:
             return _pydt_is_local(self, _local_timezone)
         except Exception as error:
             _raise_argument_context(error, 'Pydt.is_local', 'arguments', None)
 
     def is_past(self):
-        """Return whether this value is before the current instant."""
+        """Return True if this Pydt is strictly before the current instant."""
         try:
             return _pydt_compare_now(self, datetime.now, False)
         except Exception as error:
             _raise_argument_context(error, 'Pydt.is_past', 'arguments', None)
 
     def is_future(self):
-        """Return whether this value is after the current instant."""
+        """Return True if this Pydt is strictly after the current instant."""
         try:
             return _pydt_compare_now(self, datetime.now, True)
         except Exception as error:
             _raise_argument_context(error, 'Pydt.is_future', 'arguments', None)
 
     def __repr__(self):
-        """Return this class name and its date, clock, timezone and fold fields."""
+        """Return this class name and its date, clock, timezone, and fold fields."""
         try:
             values = _pydt_repr_fields(self)
             zone = _pydt_stored_timezone(self)
@@ -196,7 +196,7 @@ class Pydt(_PydtBase):
             _raise_argument_context(error, 'Pydt.__repr__', 'arguments', None)
 
     def __format__(self, fmt):
-        """Format this Pydt using an empty specification (isoformat) or a strftime format."""
+        """Format this Pydt as ISO text when fmt is empty, or with strftime otherwise."""
         try:
             kind = type(fmt)
             if kind is str:

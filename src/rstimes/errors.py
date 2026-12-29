@@ -1,9 +1,47 @@
 """Library exception types and optional-dependency warning classes.
 
-Import these classes from rstimes.errors. Other failures raise standard Python
-exceptions (TypeError, ValueError, OverflowError). Exceptions raised by host
-libraries or user callbacks keep their original type and message; an attached
-note may record which rsTimes call was in progress.
+Import these classes from rstimes.errors. Choose the exception class to catch
+by the kind of failure you want to handle:
+
+- ParseError (subclasses RstimesError and ValueError): date/time text cannot be
+  parsed under valid rules — including free-form parsing, strptime and
+  fromisoformat text failures across Pydt, Pddt, and Pldt, unavailable
+  registered timezone names, and invalid UTC offsets in Polars Series text.
+  Catch ParseError before ValueError when separating bad input text from
+  invalid options or timezone state.
+- ConfigError (subclasses RstimesError and ValueError): invalid Configs token,
+  mapping value, timezone key, or cross-table conflict. Failed edits leave the
+  existing Configs unchanged. Catch ConfigError before ValueError.
+- OverflowError: out-of-range years for narrow 1..9999 targets (datetime, Pydt,
+  Pddt.datetime(), Pddt.date), parse_to_epoch coordinate overflow, Pldt.combine
+  or Pldt.diff text overflow, arithmetic overflow, or container capacity
+  limits. Recover by keeping wide-year columns or choosing a wider unit.
+- ValueError: invalid format strings (rejected when the format is compiled,
+  including on empty columns and during Polars Expr creation — for example,
+  %G without %V or %G combined with %j), invalid timezone state (localizing an
+  already aware column, converting a naive column, or passing an unsupported
+  source timezone to Pldt), invalid units or unsupported NumPy units (ps, fs,
+  as, or generic except valid generic NaT), non-UTF-8 option/value text (with
+  the original UnicodeEncodeError preserved as __cause__), or invalid restored
+  state length, version, or field values.
+- TypeError: unsupported argument types (including booleans in numeric slots,
+  floats in integer-only or bare-tick slots, binary buffers, Decimal, and
+  Fraction), invalid keyword arguments, mixing naive and aware datetimes in
+  arithmetic or ordered comparisons, or wrong container/key types in
+  Pydt.__setstate__.
+- RuntimeError: concurrent write conflict on a shared Configs instance,
+  Pldt.__array__(copy=False) when a copy is unavoidable, LC_TIME changing
+  during format compilation, or a conflicting .pldt namespace registration.
+- ImportError: top-level optional dependency missing (pandas, polars, or
+  python-dateutil); nested load failures keep their original exception.
+- polars.exceptions.ComputeError: planning and execution failures inside Polars
+  Expr.pldt pipelines (prefixed with Expr.pldt.<method>:; execution reports
+  batch-local item positions rather than source row numbers). Creation-time
+  option and format checks still raise Python exceptions immediately.
+- External callbacks and host delegation: exceptions raised by user callbacks
+  (such as dtclass, __index__, custom subclasses, or attribute setters) and
+  fully delegated host methods keep their original exception object, type, and
+  cause chain; a note may record the enclosing rsTimes call.
 """
 
 from __future__ import annotations
@@ -27,31 +65,74 @@ class RstimesError(Exception):
     Parameters
     ----------
     *args : object
-        Failure details, as for a standard Python exception.
+        Failure details naming the public call, parameter, and bounded input
+        preview when available.
 
     Notes
     -----
     RstimesError is the parent of ParseError and ConfigError. It does not catch
     every failure from a library call: TypeError, ValueError, OverflowError,
-    and host or callback exceptions keep their own exception types.
+    ImportError, RuntimeError, Polars ComputeError during planning/execution,
+    and host or user-callback exceptions keep their own exception types and
+    cause chains.
     """
 
 
 class ParseError(RstimesError, ValueError):
-    """Raised when rsTimes cannot interpret text under the requested parsing rules.
+    """Raised when rsTimes cannot interpret date/time text under valid parsing rules.
 
     Parameters
     ----------
     *args : object
-        Details naming the public call and the failing field or input preview.
+        Details naming the public call and the failing field, position, or
+        bounded input preview.
 
     Notes
     -----
-    Subclasses both RstimesError and ValueError. Raised for unrecognized text,
-    missing required date parts, invalid or conflicting fields in strict mode,
-    and unregistered timezone names. Errors raised later by the target result
-    constructor (such as datetime or Pydt) keep that constructor's exception
-    type instead.
+    Subclasses both RstimesError and ValueError, so existing except ValueError
+    handlers still catch it; place except ParseError before except ValueError
+    when you want to handle bad text separately from invalid options, format
+    strings, or timezone state.
+
+    Raised for unrecognized text, missing required date parts, strict-mode
+    conflicts, strptime and fromisoformat text mismatches across Pydt, Pddt,
+    and Pldt, unavailable registered timezone names, and invalid text UTC
+    offsets in Polars Series.
+
+    Distinct failures use other exception types so you can choose the right
+    recovery step:
+
+    - Invalid format directives (for example, %G without %V or %G with %j)
+      raise ValueError when the format is compiled, including on empty columns
+      and when creating a Polars Expr.
+    - Valid parsed dates whose year falls outside 1..9999 for narrow targets
+      (datetime.datetime, Pydt, or Pddt.date / Pddt.datetime() exports) raise
+      OverflowError; stay in wide-year columns or use parse_to_epoch to keep
+      those values.
+    - Exceptions raised by a custom dtclass constructor or callable propagate
+      unchanged with their original exception object and cause chain.
+
+    Examples
+    --------
+    >>> from rstimes import Pydt, parse_str
+    >>> from rstimes.errors import ParseError
+    >>> try:
+    ...     result = parse_str("not-a-date")
+    ... except ParseError:
+    ...     result = Pydt(2024, 1, 1)
+    >>> result.isoformat()
+    '2024-01-01T00:00:00'
+
+    >>> from rstimes import Pydt
+    >>> from rstimes.errors import ParseError
+    >>> try:
+    ...     Pydt.strptime("2024-01-01", "%G")
+    ... except ParseError:
+    ...     kind = "bad text"
+    ... except ValueError:
+    ...     kind = "invalid format"
+    >>> kind
+    'invalid format'
     """
 
 
@@ -65,9 +146,28 @@ class ConfigError(RstimesError, ValueError):
 
     Notes
     -----
-    Subclasses both RstimesError and ValueError. Unsupported argument types
-    raise TypeError instead, and exceptions from user callbacks keep their
-    original type.
+    Subclasses both RstimesError and ValueError; catch ConfigError before
+    ValueError to handle configuration edits separately. Failed edits leave the
+    existing Configs instance unchanged.
+
+    Unsupported argument types raise TypeError instead, concurrent edits to a
+    shared Configs across threads raise RuntimeError (use copy.copy for an
+    independent copy), and exceptions from user callbacks keep their original
+    type and cause chain. Unknown timezone keys in add_tzone or set_tzone raise
+    ConfigError with zoneinfo.ZoneInfoNotFoundError chained as __cause__.
+
+    Examples
+    --------
+    >>> from rstimes import Configs
+    >>> from rstimes.errors import ConfigError
+    >>> cfg = Configs()
+    >>> try:
+    ...     cfg.add_month("harvest", 13)
+    ... except ConfigError:
+    ...     cfg.add_month("harvest", 10)
+    True
+    >>> cfg.month["harvest"]
+    10
     """
 
 
@@ -76,11 +176,23 @@ class DependencyWarning(UserWarning):
 
     Notes
     -----
-    Subclasses UserWarning, so it can be filtered with Python's warnings
-    module (for example, warnings.filterwarnings("ignore", category=DependencyWarning)).
+    Subclasses UserWarning, so it can be filtered or promoted to an error with
+    Python's warnings module (for example,
+    warnings.filterwarnings("ignore", category=DependencyWarning)). If a
+    warning filter turns DependencyWarning into an error during optional
+    adapter import, the import aborts before namespace registration and can be
+    retried in the same process after relaxing the filter.
 
     Examples
     --------
+    >>> import warnings
+    >>> from rstimes.errors import DependencyWarning
+    >>> with warnings.catch_warnings(record=True) as seen:
+    ...     warnings.filterwarnings("ignore", category=DependencyWarning)
+    ...     warnings.warn("example", DependencyWarning)
+    >>> len(seen)
+    0
+
     See the warning filter example at
     https://aresjef.github.io/rsTimes/2.0.0/api/errors.html#dependency-warning-filter
     """
