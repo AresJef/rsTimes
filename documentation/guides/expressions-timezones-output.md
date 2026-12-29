@@ -1,10 +1,15 @@
 # Handle timezones and outputs in Polars expressions
 
-`Expr.pldt` provides full timezone localization/conversion and returns native Polars numeric, string, temporal, and `Struct` columns so queries stay inside Polars until `collect()`.
+`Expr.pldt` provides full timezone localization and conversion inside lazy queries and returns native Polars numeric, string, temporal, and `Struct` columns so queries stay inside Polars until `collect()`.
+
+---
 
 ## Localize, convert, or drop timezones
 
 Use `tz_localize` to interpret naive wall clocks in a zone (or pass `None` to drop the zone while keeping local wall clocks), and `tz_convert` to change the displayed zone while keeping the UTC instant (`tz_convert(None)` converts to UTC and drops the zone).
+
+- **Timezone state checks at planning (`collect_schema()`)**: attaching a non-`None` zone to an already-aware column with `tz_localize(zone)` or calling `tz_convert(zone)` on a naive column raises `polars.exceptions.ComputeError` during `collect_schema()` (prefixed with `Expr.pldt.tz_localize:` or `Expr.pldt.tz_convert:`). `tz_localize(None)` on an aware column is valid and removes the timezone while preserving local wall clocks.
+- **Target timezone rules at expression creation**: timezone lookup keys are bounded to **128 UTF-8 bytes total** (including `/`) and **64 UTF-8 bytes per segment**. Target `tz` requires an encodable IANA name, a built-in `datetime.timezone` with a representable offset, or an exact named `zoneinfo.ZoneInfo`; invalid names, path traversal, `ZoneInfo` subclasses, and `ZoneInfo.from_file(...)` targets raise `ValueError` at expression creation.
 
 (expr-localize-then-convert)=
 ```python
@@ -58,8 +63,8 @@ print(frame.select(switched.pldt.isoformat())['event'].to_list()[0])
 (expr-clock-policies)=
 ### Resolve DST gaps and repeated clocks
 
-- **`nonexistent`**: accepts `"raise"`, `"NaT"` (produces Polars `null`), `"shift_forward"`, `"shift_backward"`, or a `timedelta`.
-- **`ambiguous`**: accepts `"raise"`, `"NaT"` (produces Polars `null`), `"infer"` (uses logical row order inside the column or group), `bool`, or an equal-length boolean column spanning all input rows including `null`s (`True` picks the earlier occurrence, `False` picks the later). Passing `"null"`, `"earliest"`, or `"latest"` raises `ValueError` at expression creation.
+- **`nonexistent`**: accepts `"raise"` (default), `"NaT"` (produces Polars `null`), `"shift_forward"`, `"shift_backward"`, or a `datetime.timedelta`. Passing `"null"` raises `ValueError` at expression creation.
+- **`ambiguous`**: accepts `"raise"` (default), `"NaT"` (produces Polars `null`), `"infer"` (uses logical row order inside the column or group), `bool`, or an equal-length boolean column spanning all input rows including `null`s (`True` picks the earlier occurrence, `False` picks the later). Passing `"null"`, `"earliest"`, or `"latest"` raises `ValueError` at expression creation.
 
 (expr-shift-daylight-saving-gap)=
 ```python
@@ -80,7 +85,9 @@ print(frame.select(expr)["raw"].to_list())
 ```
 
 (expr-timezone-queries)=
-`utcoffset_seconds()` returns nullable `Int64` (`null` for naive or missing rows), and `is_dst()` returns `Boolean` (`False` for missing rows). Dates outside a regional timezone's supported range raise `polars.exceptions.ComputeError` during `select` or `collect`.
+`utcoffset_seconds()` returns nullable `Int64` (`null` for naive or missing rows), and `is_dst()` returns `Boolean` (`False` for missing rows). Dates outside a regional timezone's supported range raise `polars.exceptions.ComputeError` during `select()` or `collect()`.
+
+---
 
 ## Read time-field Structs, numbers, and formatted text
 
@@ -164,7 +171,11 @@ print(dates.to_list())
 
 ### ISO and custom string formatting
 
-`isoformat(timespec=...)` formats timestamps with explicit fractional precision, and `strftime(...)` formats with `%f` (6 digits for `ms`/`us`, 9 for `ns`) or explicit `%.0f`–`%.9f` widths. `isoformat()`, `ctime()`, and native `strftime()` (`%Y`/`%G`) zero-pad negative years to four digits (for example `"-0001"`), and bare `%Y`/`%G` zero-pad to at least four digits on every platform. `month_name` and `weekday_name` use bundled CLDR locale data.
+`isoformat(timespec=...)` formats timestamps with explicit fractional precision, and `strftime(...)` formats with `%f` (6 digits for `ms`/`us`, 9 for `ns`) or explicit `%.0f`–`%.9f` widths. `isoformat()`, `ctime()`, and native `strftime()` (`%Y`/`%G`) zero-pad negative years to four digits (for example `"-0001"`), and bare `%Y`/`%G` zero-pad to at least four digits on every platform. `month_name()` and `weekday_name()` use bundled CLDR locale data.
+
+**Format validation on `Expr.pldt.strftime(...)`**:
+- Passing a format string containing an unpaired surrogate (such as `"\ud800"`) or platform/locale-dependent directives that require eager evaluation raises `ValueError` (`__cause__ is None`) immediately at expression creation regardless of row contents.
+- By contrast, eager `Pldt.strftime("\ud800")` and `Series.pldt.strftime("\ud800")` raise `UnicodeEncodeError` (`__cause__ is None`) only when formatting at least one non-null element (`[]` and `[None]` return without error). Always pass a valid UTF-8 native format string in expressions (or collect and call eager `strftime` for platform-locale directives).
 
 (expr-format-iso-to-text)=
 ```python
@@ -200,6 +211,8 @@ print(dates.to_list())
 ['123456789|.123|', None]
 ```
 
+---
+
 ## Export after collection
 
-A collected column is an ordinary Polars `Series`. Wrap it with `Pldt(column)` to use rsTimes' checked `to_numpy()` / `to_pandas()` exports (which guard against valid `i64::MIN` ticks colliding with `NaT`) or Python object exports (`datetime()`, `timetz`); see [export, interop, and state for Pldt](pldt-interop-state.md).
+A collected column is an ordinary Polars `Series`. Wrap it with `Pldt(column)` to use `rsTimes`' checked `to_numpy()` / `to_pandas()` exports (which guard against valid `-(2**63)` ticks colliding with `NaT`) or Python object exports (`datetime()`, `timetz`); see [export, interop, and state for Pldt](pldt-interop-state.md).

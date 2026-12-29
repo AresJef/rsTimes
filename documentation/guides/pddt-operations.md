@@ -1,6 +1,6 @@
 # Pddt calendar, boundaries, and queries
 
-Use `Pddt`'s calendar methods to move every timestamp in a pandas index while keeping its fixed storage `unit`, timezone, `name`, and `NaT` positions.
+Use `Pddt`'s calendar methods to move, snap, round, and query every timestamp in a pandas index while keeping its locked storage `unit`, timezone, `name`, and `NaT` positions. Numeric arguments follow strict roles: discrete integer fields reject `bool` and floats with `TypeError`.
 
 ---
 
@@ -8,7 +8,7 @@ Use `Pddt`'s calendar methods to move every timestamp in a pandas index while ke
 
 ### Positional per-row selectors (`to_date`, `to_datetime`, `to_time`)
 
-Pass a scalar field to apply one value to all rows, or a 1-D collection of the exact same length to pair **by position** (pandas Series index labels are ignored). `to_date` and `to_datetime` clamp days within the valid `1..31` range to the target month's last valid day (values outside `1..31`, such as `day=0` or `day=32`, raise `ValueError`); `None` keeps the existing field.
+Pass a scalar field to apply one value to all rows, or a 1-D collection of the exact same length to pair **by position** (pandas `Series` index labels are ignored; length mismatches raise `ValueError`). `to_date` and `to_datetime` clamp days within the valid `1..31` range to the target month's last valid day (values outside `1..31`, such as `day=0` or `day=32`, raise `ValueError`); `None` keeps the existing field and `0` explicitly sets a clock field to zero. `to_time` accepts only clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`).
 
 (pddt-pair-calendar-fields-positionally)=
 ```python
@@ -52,7 +52,9 @@ print(edited.strftime('%Y-%m-%d %H:%M').tolist()[0])
 
 ### Strict date-field replacement via `.pddt.replace(...)`
 
-Use `events.pddt.replace(...)` for strict calendar-field replacement (raising `ValueError` on invalid combinations). Direct `events.replace(...)` does not replace calendar fields: on pandas 2.3 and 3.0 it raises `AttributeError` (`pandas.DatetimeIndex` has no `.replace` method), whereas on pandas 3.1+ it calls inherited `Index.replace(...)`, which replaces whole values and returns a plain `pandas.DatetimeIndex` (passing field keywords such as `day=1` raises `TypeError`; see [pandas host differences](../api/host-pandas.md)). Setting `microsecond` clears the nanosecond tail unless `nanosecond` is also passed; setting `nanosecond` alone preserves existing microseconds:
+Use `events.pddt.replace(...)` for strict calendar-field replacement (raising `ValueError` on invalid combinations such as February 31). Direct `events.replace(...)` does **not** replace calendar fields: on pandas 2.3 and 3.0 it raises `AttributeError` (`pandas.DatetimeIndex` has no `.replace` method), whereas on pandas 3.1+ it calls inherited `Index.replace(...)`, which replaces whole values and returns a plain `pandas.DatetimeIndex` (passing field keywords such as `day=1` raises `TypeError`; see [pandas host differences](../api/host-pandas.md)).
+
+For sub-second replacements, setting `microsecond` clears any existing nanosecond tail unless `nanosecond` is also passed; setting `nanosecond` alone replaces only the `0..999` tail while preserving existing microseconds:
 
 (pddt-set-microsecond-and-tail)=
 ```python
@@ -74,9 +76,9 @@ print(changed.isoformat(timespec="ns")[0])
 2024-01-02T12:30:00.000001002
 ```
 
-### Period steps, `add`/`sub`, DST gaps, and pandas `DateOffset`
+### Period steps, `add`/`sub`, DST arithmetic, and host delegation
 
-`to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus `to_curr_*`, `to_prev_*`, `to_next_*`) shift by signed calendar periods (`0` = Monday; quarter months are `1..3`):
+`to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus `to_curr_*`, `to_prev_*`, `to_next_*`, `to_monday`–`to_sunday`, `to_yesterday`, `to_tomorrow`, and `normalize()`) shift by signed calendar periods (`0` = Monday; quarter months are `1..3`):
 
 (pddt-weekday-periods)=
 ```python
@@ -102,17 +104,26 @@ for dates in choices:
 2024-03-18 14:30
 ```
 
-Keep three rules in mind:
+Keep four rules in mind when shifting `Pddt`:
 
-- **Fixed storage `unit`**: `add(...)`, `sub(...)`, and `+ Delta(...)` preserve the index's `unit` and return `Pddt`. If an operation requires finer precision than the index's unit, it raises `ValueError`—call `as_unit("ns")` first.
-- **Regional DST spring-forward gaps**: When a calendar move on an aware `Pddt` lands inside a nonexistent local wall-clock gap, `Pddt` adjusts in the direction of movement (forward moves shift forward past the gap; backward moves shift backward).
-- **pandas `DateOffset` delegation**: Adding a pandas `DateOffset` delegates to pandas and returns a plain `pandas.DatetimeIndex` rather than `Pddt`. Use `Delta` or `Pddt` calendar methods when you want to stay in `Pddt`.
+- **DST arithmetic (`Delta` vs `datetime.timedelta`)**: On an aware `Pddt`, `+ Delta(days=1)`, `+ Delta(hours=24)`, `add(...)`, and `sub(...)` move **local wall-clock fields** (`12:00 → 12:00` across a spring-forward jump), whereas `+ datetime.timedelta(hours=24)` moves **elapsed UTC instant time** (`12:00 → 13:00`). (By contrast, on scalar `Pydt` and Python `datetime`, both `+ Delta` and `+ timedelta` move local wall clocks.)
+- **Regional DST spring-forward gaps**: When a calendar move on an aware `Pddt` lands inside a nonexistent local wall-clock gap, `Pddt` adjusts in the direction of movement (forward moves step after the gap; backward moves step before it).
+- **Locked storage `unit`**: `add(...)`, `sub(...)`, and `+ Delta(...)` keep the index's `unit` and return `Pddt`. If an operation requires finer precision than the index's unit, it raises `ValueError`—call `as_unit("ns")` first; overflowing 64-bit storage raises `OverflowError`.
+- **Host delegation**: Adding a pandas `DateOffset` delegates to pandas and returns a plain `pandas.DatetimeIndex` (use `Delta` or `Pddt` calendar methods to stay in `Pddt`). Fully delegated host methods such as `take` and `repeat` preserve pandas behavior and original host exceptions directly.
 
 ---
 
 ## Query calendar fields and `isocalendar()`
 
-Boolean queries such as `is_month`, `is_weekday`, `is_first_of`, and `is_start_of` return a `bool` `pandas.Index` where `NaT` rows evaluate to `False`. Passing a missing target raises `TypeError`; unknown month/weekday names raise `ValueError`.
+Check whether a member is a **property** or a **method** before calling it:
+
+| Category | Members | Return type & `NaT` behavior |
+| --- | --- | --- |
+| **Properties** (no `()`) | `year`, `millisecond`, `tzinfo`, `tz_available`, `date`, `time`, `timetz`, `asi8`, `values_naive`, `pddt` (plus inherited pandas properties `month`, `day`, `hour`, `minute`, `second`, `microsecond`, `nanosecond`, `quarter`, `dayofyear`, `weekday`, `days_in_month`, `is_leap_year`) | `Index` / `ndarray` / metadata (`year` is integer or float Index when `NaT` is present in pandas). |
+| **Calendar integer methods** (call with `()`) | `isoyear()`, `isoweek()`, `isoweekday()`, `day_of_month()`, `day_of_quarter()`, `days_in_quarter()`, `days_in_year()`, `days_bf_month()`, `days_bf_quarter()`, `days_bf_year()`, `leap_bt_year(...)`, `utcoffset_seconds()` | Integer `Index` (nullable `Int64` when `NaT` is present). |
+| **Boolean methods** (call with `()`) | `is_long_year()`, `is_year(...)`, `is_quarter(...)`, `is_month(...)`, `is_day(...)`, `is_weekday(...)`, `is_first_of(...)`, `is_last_of(...)`, `is_start_of(...)`, `is_end_of(...)`, `is_dst()`, `is_past()`, `is_future()` | `bool` `pandas.Index` with `False` at `NaT` rows (`is_utc()` and `is_local()` return a single Python `bool`). Note that `is_long_year()` is a **method**, unlike the inherited `is_leap_year` property. |
+
+Passing a missing target to match methods such as `is_month(...)` raises `TypeError`; unknown month or weekday names raise `ValueError`.
 
 (pddt-query-month-with-missing-date)=
 ```python
@@ -130,7 +141,7 @@ print(events.is_month("February").tolist())
 
 ### ISO week calendar (`Int64` year, `UInt32` week & day)
 
-`isocalendar()` returns a `pandas.DataFrame` indexed by the original `Pddt` (preserving its `name`). Because `Pddt` supports negative/wide years, the `year` column uses nullable `Int64`. The `week` and `day` columns use nullable `UInt32`. Missing `NaT` rows produce `<NA>` in all three columns. Use `isoyear()` when you only need the year:
+`isocalendar()` returns a `pandas.DataFrame` indexed by the original `Pddt` (preserving its `name`). Because `Pddt` supports negative and wide years, the `year` column uses nullable `Int64`, while the `week` and `day` columns use nullable `UInt32`. Missing `NaT` rows produce `<NA>` in all three columns. Use `isoyear()` when you only need the signed ISO year:
 
 (pddt-iso-week-year)=
 ```python
@@ -152,7 +163,7 @@ print(dates.isocalendar()["year"].tolist())
 
 ### First/last calendar day versus start/end instant
 
-`to_first_of` / `to_last_of` (`Y`, `Q`, `M`, `W`) select the first or last day of the period while keeping the clock time. `to_start_of` / `to_end_of` (`Y`, `Q`, `M`, `W`, `D`, `h`, `m`, `s`, `ms`, `us`) move to the first or last representable tick of the period in the index's `unit`:
+`to_first_of` / `to_last_of` (`"Y"`, `"Q"`, `"M"`, `"W"`) select the first or last day of the period while keeping the clock time. `to_start_of` / `to_end_of` (`"Y"`, `"Q"`, `"M"`, `"W"`, `"D"`, `"h"`, `"m"`, `"s"`, `"ms"`, `"us"`) move to the first or last representable tick of the period in the index's locked `unit`:
 
 (reader-pddt-month-boundaries)=
 ```python
