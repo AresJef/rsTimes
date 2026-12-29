@@ -595,7 +595,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-and-fields
         """
         ...
 
@@ -837,7 +837,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#reader-pydt-three-epoch-inputs
         """
         ...
 
@@ -902,7 +902,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-compact-iso-clock
+        https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-compact-iso-clock
         """
         ...
 
@@ -1039,7 +1039,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#reader-pydt-datetime-source-zone
         """
         ...
 
@@ -1169,7 +1169,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#pydt-read-negative-numpy-tick
         """
         ...
 
@@ -1211,7 +1211,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-explicit-format-fraction
+        https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-explicit-format-fraction
         """
         ...
 
@@ -1791,7 +1791,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-and-fields
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-and-fields
         """
         ...
 
@@ -2130,7 +2130,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         ...
 
@@ -2159,7 +2159,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         ...
 
@@ -2192,7 +2192,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         ...
 
@@ -2291,7 +2291,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         ...
 
@@ -2327,7 +2327,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-month-boundaries
         """
         ...
 
@@ -2389,7 +2389,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-second-grid
         """
         ...
 
@@ -2421,7 +2421,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-second-grid
         """
         ...
 
@@ -2453,7 +2453,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-second-grid
         """
         ...
 
@@ -2525,7 +2525,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#reader-pydt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#reader-pydt-second-grid
         """
         ...
 
@@ -2642,7 +2642,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         ...
 
@@ -2676,7 +2676,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         ...
 
@@ -2710,7 +2710,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         ...
 
@@ -2756,7 +2756,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt-timezones-interop.html#reader-pydt-timezone-choices
         """
         ...
 
@@ -2899,7 +2899,7 @@ class Pydt(datetime):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pydt.html#pydt-count-crossed-midnights
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pydt.html#pydt-count-crossed-midnights
         """
         ...
 

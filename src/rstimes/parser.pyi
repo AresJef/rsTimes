@@ -1543,7 +1543,7 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-type
+    https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-str-dtclass-type
     """
     ...
 
@@ -1622,7 +1622,7 @@ def parse_str(dtstr: str, default: _EpochDateScalar | None=None, yearfirst: bool
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-str-dtclass-callable
+    https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-str-dtclass-callable
     """
     ...
 
@@ -1806,7 +1806,7 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-type
+    https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-dtclass-type
     """
     ...
 
@@ -1889,7 +1889,7 @@ def parse(dtobj: _EpochDateScalar, default: _EpochDateScalar | None=None, yearfi
     Examples
     --------
     See the complete example at
-    https://aresjef.github.io/rsTimes/1.2.0/guides/parsing.html#parse-dtclass-callable
+    https://aresjef.github.io/rsTimes/2.0.0/guides/parsing.html#parse-dtclass-callable
     """
     ...
 

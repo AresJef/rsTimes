@@ -282,6 +282,7 @@ def main():
             if not free_threaded and args.platform_id == "macos-arm64" and args.python_minor == "3.13":
                 typing = environment("typing", ROOT / "requirements-typing.txt")
                 run("public-docs", [typing, "-I", "-B", ROOT / "tools/check_public_docs.py",
+                                    "--strict-standalone-examples",
                                     "--evidence-dir", output / "public-docs"])
                 # Only read the frozen upstream symbols. Its pandas<3 binary is
                 # never installed in the pandas3 product or typing environments.

@@ -1444,3 +1444,83 @@ def test_native_vocabulary_inventory(tmp_path, change):
         setattr(native, key, {"wrong_type": 1, "bad_item": (1,), "empty": (), "repeat": ("s", "s")}[change])
     with pytest.raises(ValueError, match=key):
         check(package, native)
+
+
+def _check_standalone_examples(tmp_path, monkeypatch, examples, *, strict=True):
+    import rstimes
+
+    script = TOOLS / "check_public_docs.py"
+    main = runpy.run_path(str(script))["main"]
+    source = (Path(rstimes.__file__).parent / "errors.py").read_text(encoding="utf-8")
+    end = source.index('"""', 3)
+    (tmp_path / "errors.py").write_text(source[:end] + "\n\n" + examples + "\n" + source[end:],
+                                        encoding="utf-8")
+    monkeypatch.setattr(rstimes, "__file__", str(tmp_path / "__init__.py"))
+    monkeypatch.setitem(main.__globals__, "_public_modules", lambda package: ("errors",))
+    args = [str(script), "--evidence-dir", str(tmp_path)]
+    if strict:
+        args.append("--strict-standalone-examples")
+    monkeypatch.setattr(sys, "argv", args)
+    status = main()
+    report = json.loads((tmp_path / "public-docs-audit.json").read_bytes())
+    assert report["strict_standalone_examples"] is strict
+    assert not report["missing"] and not report["version_link_mismatches"]
+    assert status == int(report["example_failures"] > 0)
+    return report
+
+
+@pytest.mark.parametrize("strict, repeat_import, failures", [
+    (False, False, 0),
+    (True, False, 1),
+    (True, True, 0),
+])
+def test_standalone_example_sections(tmp_path, monkeypatch, strict, repeat_import, failures):
+    examples = """Examples
+--------
+>>> import math
+>>> math.isqrt(9)
+3
+
+Additional examples
+-------------------
+"""
+    if repeat_import:
+        examples += ">>> import math\n"
+    examples += ">>> math.isqrt(16)\n4"
+    report = _check_standalone_examples(tmp_path, monkeypatch, examples, strict=strict)
+    assert report["examples"] == 3 + int(repeat_import)
+    assert report["example_blocks"] == (2 if strict else 1)
+    assert report["failed_example_blocks"] == report["example_failures"] == failures
+
+
+@pytest.mark.polars
+@pytest.mark.parametrize("register", [False, True])
+def test_standalone_accessor_registration(tmp_path, monkeypatch, register):
+    import polars as pl
+    import rstimes.pldt
+
+    assert hasattr(pl.col("event"), "pldt")
+    examples = ">>> import polars as pl\n"
+    if register:
+        examples += ">>> import rstimes.pldt\n"
+    examples += '>>> hasattr(pl.col("event"), "pldt")\nTrue'
+    report = _check_standalone_examples(tmp_path, monkeypatch, examples)
+    assert report["examples"] == 2 + int(register)
+    assert report["example_blocks"] == 1
+    assert report["failed_example_blocks"] == report["example_failures"] == int(not register)
+
+
+def test_wheel_verification_requires_standalone_examples():
+    tree = ast.parse((TOOLS / "verify_wheel.py").read_text(encoding="utf-8"))
+    commands = [
+        argument
+        for call in ast.walk(tree) if isinstance(call, ast.Call)
+        for argument in call.args if isinstance(argument, ast.List)
+        if any(isinstance(item, ast.Constant) and item.value == "tools/check_public_docs.py"
+               for item in ast.walk(argument))
+    ]
+    assert commands
+    for command in commands:
+        assert "--strict-standalone-examples" in [
+            item.value for item in command.elts if isinstance(item, ast.Constant)
+        ]

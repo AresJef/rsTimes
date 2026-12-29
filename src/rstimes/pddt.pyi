@@ -67,6 +67,7 @@ class Pddt(pd.DatetimeIndex):
     >>> end.strftime("%Y-%m-%d").tolist()
     ['2024-02-29']
 
+    >>> from rstimes import Pddt
     >>> Pddt([1], unit="ms").asi8.tolist()
     [1]
     >>> Pddt(["0000-01-01"], unit="us").year.tolist()
@@ -490,7 +491,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         ...
 
@@ -529,7 +530,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         ...
 
@@ -575,7 +576,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-timezones-interop.html#reader-pddt-timezone-choices
         """
         ...
 
@@ -998,7 +999,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-datetime-source-zone
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt.html#reader-pddt-datetime-source-zone
         """
         ...
 
@@ -1053,7 +1054,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt.html#reader-pddt-numpy-date-input
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt.html#reader-pddt-numpy-date-input
         """
         ...
 
@@ -2203,7 +2204,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-and-fields
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-and-fields
         """
         ...
 
@@ -2736,7 +2737,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         ...
 
@@ -2766,7 +2767,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         ...
 
@@ -2799,7 +2800,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         ...
 
@@ -2856,7 +2857,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         ...
 
@@ -2887,7 +2888,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         ...
 
@@ -2919,7 +2920,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-month-boundaries
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-month-boundaries
         """
         ...
 
@@ -3038,7 +3039,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-second-grid
         """
         ...
 
@@ -3072,7 +3073,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-second-grid
         """
         ...
 
@@ -3106,7 +3107,7 @@ class Pddt(pd.DatetimeIndex):
         Examples
         --------
         See the complete example at
-        https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#reader-pddt-second-grid
+        https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#reader-pddt-second-grid
         """
         ...
 
@@ -3537,7 +3538,7 @@ class Pddt(pd.DatetimeIndex):
 
         Notes
         -----
-        Read the same-version example at https://aresjef.github.io/rsTimes/1.2.0/guides/pddt-operations.html#pddt-iso-week-year
+        Read the same-version example at https://aresjef.github.io/rsTimes/2.0.0/guides/pddt-operations.html#pddt-iso-week-year
 
         Raises
         ------

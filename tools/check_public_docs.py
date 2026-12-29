@@ -7,6 +7,7 @@ import ast
 from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta, timezone
 import doctest
+import hashlib
 from importlib import import_module
 from importlib.util import resolve_name
 import inspect
@@ -14,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tomllib
 from types import BuiltinFunctionType, ModuleType, WrapperDescriptorType
@@ -520,12 +522,63 @@ def _public_modules(package: Path) -> tuple[str, ...]:
     return modules
 
 
-def audit_public_docs(package: Path, modules: tuple[str, ...] | None = None) -> dict[str, object]:
+# Each block gets a clean interpreter as well as empty globals. Importing
+# rstimes.pldt even once would register accessors for all subsequent blocks.
+_STANDALONE = """
+import doctest
+import json
+import sys
+
+if "rstimes" in sys.modules or "rstimes.pldt" in sys.modules:
+    raise RuntimeError("Standalone example interpreter preloaded rstimes")
+text, name, filename, line = json.load(sys.stdin)
+test = doctest.DocTestParser().get_doctest(text, {}, name, filename, line)
+result = doctest.DocTestRunner().run(test, out=sys.stderr.write)
+print(json.dumps([result.attempted, result.failed]))
+"""
+
+
+def _standalone_blocks(doc: str) -> Iterator[tuple[int, str]]:
+    """Yield paragraphs containing prompts, retaining source offsets for diagnostics."""
+    lines = doc.splitlines()
+    start = 0
+    for index, line in enumerate([*lines, ""]):
+        if line.strip():
+            continue
+        block = "\n".join(lines[start:index])
+        if doctest.DocTestParser().get_examples(block):
+            yield start, block
+        start = index + 1
+
+
+def audit_public_docs(package: Path, modules: tuple[str, ...] | None = None, *,
+                      strict_standalone_examples: bool = False) -> dict[str, object]:
     """Check declared public definitions and run examples using the installed package."""
     if modules is None:
         modules = _public_modules(package)
     runner = doctest.DocTestRunner()
     doc_parser = doctest.DocTestParser()
+    examples = failures = blocks = failed_blocks = 0
+
+    def run_examples(doc: str, name: str, source: Path, line: int) -> None:
+        nonlocal examples, failures, blocks, failed_blocks
+        if strict_standalone_examples:
+            for offset, block in _standalone_blocks(doc):
+                output = subprocess.check_output(
+                    [sys.executable, "-I", "-B", "-c", _STANDALONE],
+                    input=json.dumps([block, name, str(source), line + offset]), text=True,
+                )
+                attempted, failed = json.loads(output)
+                examples += attempted
+                failures += failed
+                blocks += 1
+                failed_blocks += int(failed > 0)
+        else:
+            test = doc_parser.get_doctest(doc, namespace, name, str(source), line)
+            result = runner.run(test)
+            blocks += int(bool(test.examples))
+            failed_blocks += int(result.failed > 0)
+
     rows = []
     missing = []
     for module in modules:
@@ -566,9 +619,9 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] | None = None) -> 
                 inherited += len(matches)
             if not matches:
                 missing.append((path.name, name, "public declaration"))
-        namespace = example_globals(imported, path, tree)
+        namespace = {} if strict_standalone_examples else example_globals(imported, path, tree)
         if module_doc:
-            runner.run(doc_parser.get_doctest(module_doc, namespace, path.name, str(path), 0))
+            run_examples(module_doc, path.name, path, 0)
         for name, source, node in definitions:
             filename = source.relative_to(package).as_posix()
             doc = ast.get_docstring(node)
@@ -585,28 +638,40 @@ def audit_public_docs(package: Path, modules: tuple[str, ...] | None = None) -> 
                 for argument in arguments:
                     if argument.arg not in ("self", "cls") and argument.annotation is None:
                         missing.append((filename, name, argument.arg))
-            runner.run(doc_parser.get_doctest(doc or "", namespace, f"{filename}:{name}",
-                                             str(source), node.lineno - 1))
+            run_examples(doc or "", f"{filename}:{name}", source, node.lineno - 1)
         rows.append({"file": path.name, "definitions": len(definitions),
                      "runtime_definitions": len(expected), "inherited_declarations": inherited})
-    summary = runner.summarize()
+    if not strict_standalone_examples:
+        summary = runner.summarize()
+        examples, failures = summary.attempted, summary.failed
     return {"version_link_mismatches": version_link_mismatches(package),
             "files": rows, "definitions": sum(row["definitions"] for row in rows),
-            "missing": missing, "examples": summary.attempted, "example_failures": summary.failed}
+            "missing": missing, "examples": examples, "example_failures": failures,
+            "strict_standalone_examples": strict_standalone_examples,
+            "example_blocks": blocks, "failed_example_blocks": failed_blocks}
 
 
 def main() -> int:
     require_debug()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / "evidence")
+    parser.add_argument("--strict-standalone-examples", action="store_true",
+                        help="Run each blank-line-separated doctest block in a fresh isolated interpreter")
     args = parser.parse_args()
     args.evidence_dir.mkdir(parents=True, exist_ok=True)
     import rstimes
 
     package = Path(str(rstimes.__file__)).resolve().parent
     modules = _public_modules(package)
-    result = audit_public_docs(package, modules)
-    result["native"] = import_module("rstimes._native").__file__
+    result = audit_public_docs(package, modules, strict_standalone_examples=args.strict_standalone_examples)
+    native = Path(str(import_module("rstimes._native").__file__)).resolve()
+    result["package"] = str(package)
+    result["native"] = str(native)
+    result["native_sha256"] = hashlib.sha256(native.read_bytes()).hexdigest()
+    result["stub_sha256"] = {
+        path.relative_to(package).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(package.rglob("*.pyi"))
+    }
     (args.evidence_dir / "public-docs-audit.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result))
     check_docs(result, modules)

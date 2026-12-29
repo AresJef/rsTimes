@@ -4,8 +4,8 @@ rsTimes 1.2.0 ships wheels for 64-bit CPython
 3.13–3.15 and free-threaded CPython 3.14t / 3.15t. `Delta`, Parser / `Configs`,
 `Pydt`, `Pddt`, and `Pldt` keep the same date semantics and public interfaces.
 See the [1.2.0 release notes](releases/v1.2.0.md) and the online
-[Free-threaded Python guide](https://aresjef.github.io/rsTimes/1.2.0/compatibility/free-threaded.html)
-([compatibility matrix](https://aresjef.github.io/rsTimes/1.2.0/compatibility/index.html))
+[Free-threaded Python guide](https://aresjef.github.io/rsTimes/2.0.0/compatibility/free-threaded.html)
+([compatibility matrix](https://aresjef.github.io/rsTimes/2.0.0/compatibility/index.html))
 for the platform matrix. Use the matching interpreter ABI and compatible
 versions of the optional runtimes. Follow the [testing guide](testing.md) for
 installed-wheel lanes and GIL evidence.
