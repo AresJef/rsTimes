@@ -345,6 +345,87 @@ class Broken(datetime):
             audit.binary(Pydt(2024, 1, 2), datetime(2024, 1, 1, tzinfo=timezone.utc), "Sub", 1)
         self.assertEqual([e["entry"] for e in audit.observations() if e["effect"] == "operator"], [forward])
 
+    def test_relative_calendar_operator_ownership(self):
+        import operator
+        from dateutil.relativedelta import relativedelta
+        from rstimes import Delta, Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        inventory = [row["path"] for row in json.loads((DATA / "public-api.json").read_text())["entries"]]
+        start = Pydt(2024, 1, 31)
+        month = relativedelta(months=1)
+        day = Delta(days=1)
+        for left, kind, right, expected in [
+            (start, "Add", month, ["rstimes.Pydt.__add__"]),
+            (start, "Sub", month, ["rstimes.Pydt.__sub__"]),
+            (month, "Add", start, []),
+            (month, "Sub", start, []),
+            (day, "Add", month, ["rstimes.Delta.__add__"]),
+            (day, "Sub", month, ["rstimes.Delta.__sub__"]),
+            (month, "Add", day, ["rstimes.Delta.__radd__"]),
+            (month, "Sub", day, ["rstimes.Delta.__rsub__"]),
+        ]:
+            with self.subTest(left=type(left), kind=kind, right=type(right)):
+                audit = observer(inventory)
+                execute = operator.add if kind == "Add" else operator.sub
+                if left is month and right is start and kind == "Sub":
+                    with self.assertRaises(TypeError):
+                        execute(left, right)
+                    with self.assertRaises(TypeError):
+                        audit.binary(left, right, kind, 1)
+                else:
+                    direct = execute(left, right)
+                    actual = audit.binary(left, right, kind, 1)
+                    self.assertIs(type(actual), type(direct))
+                    self.assertEqual(actual, direct)
+                self.assertEqual([e["entry"] for e in audit.observations()
+                                  if e["effect"] == "operator"], expected)
+
+    def test_variadic_operator_operands(self):
+        from datetime import timedelta
+        from rstimes import Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        forward, reverse = "rstimes.Pydt.__sub__", "rstimes.Pydt.__rsub__"
+        left = Pydt(2024, 1, 1)
+        calls = []
+
+        def respond(receiver, other):
+            calls.append((receiver, other))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        def bound(self, *args):
+            return respond(self, *args)
+
+        def with_option(self, *args, flag=True):
+            return respond(self, *args)
+
+        def variadic(*args, flag=True, **kwargs):
+            return respond(*args)
+
+        for method in (bound, with_option, variadic):
+            class Reflected(Pydt):
+                __rsub__ = method
+
+            right = Reflected(2024, 1, 2)
+            for outcome in (42, NotImplemented, ValueError()):
+                with self.subTest(method=method.__name__, outcome=outcome):
+                    calls.clear()
+                    audit = observer([forward, reverse])
+                    if isinstance(outcome, Exception):
+                        with self.assertRaises(ValueError) as raised:
+                            audit.binary(left, right, "Sub", 1)
+                        self.assertIs(raised.exception, outcome)
+                    else:
+                        result = audit.binary(left, right, "Sub", 1)
+                        self.assertEqual(result, timedelta(days=-1) if outcome is NotImplemented else 42)
+                    self.assertEqual(calls, [(right, left)])
+                    winner = forward if outcome is NotImplemented else reverse
+                    self.assertEqual([e["entry"] for e in audit.observations()
+                                      if e["effect"] == "operator"], [winner])
+
     def test_decorated_reflected_operator(self):
         from datetime import timedelta
         from functools import wraps

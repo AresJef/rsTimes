@@ -443,11 +443,13 @@ class Observer:
                 and candidates[1][0] is not inspect.getattr_static(type(left), reverse, None)):
             candidates.reverse()
 
-        # Match the receiver on entry, before the method can rebind its locals.
-        # An exceptional exit counts as a hit. Only NotImplemented declines.
-        watched = [(slot.__code__, receiver, index)
-                   for index, (slot, receiver, _, _) in enumerate(candidates)
-                   if tracked and isinstance(slot, FunctionType)]
+        # Match both operands before locals can be rebound. A native slot may
+        # call the reflected method with a converted argument during delegation.
+        watched = []
+        for index, (slot, receiver, _, _) in enumerate(candidates):
+            if tracked and isinstance(slot, FunctionType):
+                other = right if receiver is left else left
+                watched.append((slot.__code__, receiver, other, index))
         winner = None
         declined = set()
 
@@ -460,17 +462,24 @@ class Observer:
                 winner = None
             if event != "call":
                 return
-            for code, receiver, index in watched:
+            for code, receiver, other, index in watched:
                 if code is not frame.f_code:
                     continue
-                if code.co_argcount:
-                    first = frame.f_locals.get(code.co_varnames[0])
+                local = frame.f_locals
+                names = code.co_varnames
+                if code.co_argcount >= 2:
+                    first, second = local[names[0]], local[names[1]]
                 elif code.co_flags & inspect.CO_VARARGS:
-                    args = frame.f_locals[code.co_varnames[code.co_kwonlyargcount]]
-                    first = args[0] if args else None
+                    args = local[names[code.co_argcount + code.co_kwonlyargcount]]
+                    if code.co_argcount == 1 and args:
+                        first, second = local[names[0]], args[0]
+                    elif code.co_argcount == 0 and len(args) >= 2:
+                        first, second = args[:2]
+                    else:
+                        continue
                 else:
                     continue
-                if first is receiver:
+                if first is receiver and second is other:
                     winner = index
                     break
 
