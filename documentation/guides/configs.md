@@ -61,7 +61,7 @@ Each vocabulary table maps tokens to one parser role:
 | `hms` | Clock unit words mapped to `0` (hour), `1` (minute), `2` (second). |
 | `ampm` | Meridiem words mapped to `0` (AM) or `1` (PM). |
 
-Reading a table property (such as `rules.month`) returns an independent read-only snapshot—always mutate a `Configs` object through its `add_*`, `del_*`, and `set_*` methods. Ordinary vocabulary matches lowercase, uppercase, and title-case forms automatically, while `tzone` requires exact IANA spelling. Integer table codes accept `int` and `__index__` objects and reject `bool` and floats with `TypeError`.
+Reading a table property (such as `rules.month`) returns an independent copy of that dictionary (mutating the returned dictionary does not affect the original `Configs` instance)—always update a `Configs` object through its `add_*`, `del_*`, and `set_*` methods. Ordinary vocabulary matches lowercase, uppercase, and title-case forms automatically, while `tzone` requires exact IANA spelling. Integer table codes accept `int` and `__index__` objects and reject `bool` and floats with `TypeError`.
 
 ---
 

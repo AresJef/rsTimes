@@ -78,11 +78,11 @@ fromseconds(-0.5us):   1969-12-31T23:59:59.999999
 fromtimestamp(-0.5us): 1970-01-01T00:00:00+00:00
 ```
 
-All four factories run independently of OS C runtime limits (avoiding Windows `OSError` on negative timestamps). All numeric slots reject `bool`, `Decimal`, `Fraction`, complex numbers, strings, binary buffers (`bytes`, `bytearray`, `memoryview`), and `__float__`-only objects with `TypeError`. Convert `Decimal` or `Fraction` explicitly (`float(...)` or `int(...)`) before calling. `NaN` raises `ValueError`, and `±inf` or timestamps outside years `1..9999` raise `OverflowError`. With `tz=None` on `fromtimestamp`, input validation finishes before resolving the process-local timezone (see [Pydt timezones and interop](pydt-timezones-interop.md)).
+All four factories run independently of OS C runtime limits (avoiding Windows `OSError` on negative timestamps). All numeric slots reject `bool`, `Decimal`, `Fraction`, complex numbers, strings, binary buffers (`bytes`, `bytearray`, `memoryview`), and `__float__`-only objects with `TypeError`. Convert `Decimal` or `Fraction` explicitly (`float(...)` or `int(...)`) before calling. On the seconds factories that accept floats (`fromseconds`, `fromtimestamp`, `utcfromtimestamp`), `NaN` raises `ValueError` and `±inf` raises `OverflowError`; on the integer-only factories (`frommicroseconds` and `from_unix_ms`), any floating-point input—including `1.0`, `NaN`, and `±inf`—raises `TypeError`. Timestamps outside years `1..9999` raise `OverflowError` across all four factories. With `tz=None` on `fromtimestamp`, input validation finishes before resolving the process-local timezone (see [Pydt timezones and interop](pydt-timezones-interop.md)).
 
 ### Combine a date and a clock
 
-`Pydt.combine(date, time)` defaults a missing date to today and a missing time to midnight, keeping `time.tzinfo` and `fold` unless you pass an explicit `tz`:
+`Pydt.combine(date, time)` defaults a missing date to today and a missing time to midnight; it keeps `time.tzinfo` unless you pass an explicit `tz`, and preserves `time.fold` in both cases:
 
 (pydt-combine-calendar-and-clock)=
 ```python
@@ -208,13 +208,13 @@ print(moved.isoformat())
 
 Keep three boundaries in mind:
 
-- **Year range exceptions (`OverflowError` vs `ValueError`)**: Moving outside years `1` through `9999` via `Pydt` calendar methods (`add`, `sub`, `to_*`) **or** via `Pydt + Delta(...)` / `Pydt - Delta(...)` raises `OverflowError`. Only direct calendar field construction (`Pydt(10000, 1, 1)`) or `replace(year=10000)` raises `ValueError`.
+- **Year range exceptions (`OverflowError` vs `ValueError`)**: When valid relative moves (`add`, `sub`, `to_year`, `to_month`, `to_day`, etc.) or `Pydt + Delta(...)` / `Pydt - Delta(...)` compute a result outside years `1` through `9999`, they raise `OverflowError`. Passing an explicit out-of-range calendar field value—such as `Pydt(10000, 1, 1)`, `replace(year=10000)`, `to_date(year=10000)`, `to_datetime(year=10000)`, `fromisocalendar(10000, 1, 1)`, or `fromdayofyear(10000, 1)`—raises `ValueError`.
 - **DST spring-forward gap**: When a calendar move on a regional-timezone `Pydt` lands inside a nonexistent wall-clock gap, `Pydt` adjusts in the direction of movement (for example, moving forward across `2024-03-10 02:30` in `"America/New_York"` lands at `03:30-04:00`, while moving backward lands at `01:30-05:00`).
 - **Fractional shifts**: Use [`Delta`](delta.md) with natural infix syntax (`start + Delta(...)`) for fractional or nanosecond adjustments (`Pydt` rounds the final result once to microseconds, ties to even).
 
 ### Inspect calendar properties
 
-Properties such as `day_of_year`, `days_in_month`, `quarter`, `is_leap_year`, and `is_long_year` read calendar metadata directly, while `weekday()` follows Python `datetime` (`0` = Monday):
+Properties such as `day_of_year`, `days_in_month`, `quarter`, `millisecond`, `tz`, and `is_leap_year` read calendar metadata directly without parentheses, whereas `is_long_year()` (53-week ISO year check) and `weekday()` (`0` = Monday, matching Python `datetime`) are methods and must be called with `()`:
 
 (pydt-read-day-of-year)=
 ```python
@@ -236,7 +236,7 @@ print(value.day_of_year)
 
 ### First/last calendar day versus start/end instant
 
-`to_first_of` and `to_last_of` (units `Y`, `Q`, `M`, `W`) pick the first or last calendar day while keeping the clock time. `to_start_of` and `to_end_of` (units `Y`, `Q`, `M`, `W`, `D`, `h`, `m`, `s`, `ms`, `us`) jump to the first or last valid microsecond instant of the period. `normalize()` moves to local midnight.
+`to_first_of` and `to_last_of` (for example `Y`, `Q`, `M`, `W`, or named months) pick the first or last calendar day while keeping the clock time. `to_start_of` and `to_end_of` (for example `Y`, `Q`, `M`, `W`, `D`, `h`, `m`/`min`, `s`, `ms`, `us`, `ns`, or named months) jump to the first or last valid microsecond instant of the period (see the [Pydt API reference](../api/reference/rstimes/pydt/index.rst) for all accepted unit tokens). `normalize()` moves to local midnight.
 
 (pydt-start-of-month)=
 ```python

@@ -57,7 +57,7 @@ print(value.isoformat())
 
 ### Choose the return class or callback with `dtclass`
 
-Pass a `datetime` subclass to `dtclass` to construct that subclass directly. Note an important DST difference: with default `dtclass=None`, `parse_str` and `parse` return a standard `datetime.datetime`, which does **not** reject nonexistent regional DST wall times (such as a spring-forward gap); pass `dtclass=Pydt` when you want nonexistent regional wall times to raise `ValueError`:
+Pass a `datetime` subclass to `dtclass` to construct that subclass directly. Note an important DST difference: because `parse_str` and `parse` default to `ignoretz=True` (discarding timezones), validating a nonexistent regional DST wall time requires **all three**—a regional zone registered in `Configs` (for example `cfg.add_tzone("Europe/Paris")`), `ignoretz=False` so the timezone is kept, and `dtclass=Pydt` so `Pydt` rejects the gap with `ValueError`. Leaving `ignoretz=True` returns a naive wall clock even with `dtclass=Pydt`, and passing `ignoretz=False` with default `dtclass=None` returns an aware standard `datetime.datetime` without rejecting the gap:
 
 (parse-dtclass-type)=
 ```python
@@ -416,7 +416,7 @@ ValueError
 | Invalid `strptime` format (`%G` without `%V`, `%G` with `%j`) | `ValueError` (at compile time) | Fix the format string before parsing. |
 | Unparseable date text, missing required date parts, `strict=True` conflict, or unavailable registered timezone | `ParseError` (subclass of `ValueError`) | Catch `ParseError` before `ValueError`, inspect the message preview, or supply `default` / `Configs`. |
 | Valid date outside `1..9999` for `datetime`/`Pydt` (`parse_str("0000-01-01")`) or coordinate overflow in `parse_to_epoch` / `from_unix_ms` | `OverflowError` | Use `parse_to_epoch` (for wide years) or a wide `Pddt`/`Pldt` column instead of narrow `datetime`/`Pydt`. |
-| Nonexistent regional DST wall clock with `dtclass=Pydt` | `ValueError` | Resolve the wall time or parse into a column with a DST `nonexistent` policy. |
+| Nonexistent regional DST wall clock when a registered zone (`cfg.add_tzone(...)`) is kept with `ignoretz=False` and `dtclass=Pydt` | `ValueError` | Resolve the wall time, or parse into a column with a DST `nonexistent` policy. |
 | Exception raised inside a custom `dtclass` callable or custom `tzinfo.utcoffset()` | Original exception unchanged | Handle or fix the callback directly. |
 
 For full signatures and defaults, see the [Parser API reference](../api/reference/rstimes/parser/index.rst) and [Configure parsing rules](configs.md).

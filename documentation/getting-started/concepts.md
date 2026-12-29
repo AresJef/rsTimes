@@ -32,7 +32,7 @@ See [Pydt timezones](../guides/pydt-timezones-interop.md), [Pddt timezones](../g
 | Container | `+ Delta(hours=24)` / `+ Delta(days=1)` across spring-forward | `+ datetime.timedelta(hours=24)` across spring-forward | How to get elapsed UTC time |
 | --- | --- | --- | --- |
 | **`Pddt` and `Pldt` columns** | Moves local wall-clock fields (`12:00 → 12:00`) | Moves elapsed UTC instant time (`12:00 → 13:00`) | Add `datetime.timedelta(...)` directly. |
-| **`Pydt` and Python `datetime` scalars** | Moves local wall-clock fields (`12:00 → 12:00`) | Moves local wall-clock fields (`12:00 → 12:00`, Python `datetime` rule) | Convert to UTC (`dt.tz_convert("UTC")`), add `timedelta`, and convert back. |
+| **`Pydt` and Python `datetime` scalars** | Moves local wall-clock fields (`12:00 → 12:00`) | Moves local wall-clock fields (`12:00 → 12:00`, Python `datetime` rule) | On `Pydt`: `(dt.tz_convert("UTC") + timedelta(hours=24)).tz_convert(dt.tzinfo)`. On standard `datetime`: `(dt.astimezone(timezone.utc) + timedelta(hours=24)).astimezone(dt.tzinfo)`. |
 
 Subtracting two aware `Pddt` or `Pldt` columns measures elapsed UTC duration, whereas subtracting two `Pydt` (or Python `datetime`) instances that share the same `tzinfo` object follows Python's wall-clock subtraction (`24h` between noon before and noon after a 23-hour spring-forward day). To get elapsed time on `Pydt`, convert both endpoints to UTC first (`late.tz_convert("UTC") - early.tz_convert("UTC")`, `23h`), or use `.diff(dtobj, "h")` (`23`) to count crossed UTC boundaries. See [Recipes](../recipes.md) for a side-by-side comparison.
 
@@ -46,7 +46,7 @@ Every `rsTimes` container has a locked storage resolution and missing-value mode
 | --- | --- | --- |
 | `Delta` | Exact nanoseconds for fixed-ratio units; calendar fields kept separately | `None` leaves a replacement field unset (except setting `millisecond`/`microsecond` with `nanosecond=None` clears sub-microsecond tails) |
 | `Pydt` | Microseconds (`datetime.datetime` subclass, years 1–9999) | Single scalar (no missing sentinel) |
-| `Pddt` | Locked `"s"`, `"ms"`, `"us"`, or `"ns"` (`pandas.DatetimeIndex` subclass) | pandas `NaT` (`i64::MIN` sentinel) |
+| `Pddt` | Locked `"s"`, `"ms"`, `"us"`, or `"ns"` (`pandas.DatetimeIndex` subclass) | pandas `NaT` (uses the `-(2**63)` sentinel) |
 | `Pldt` | Locked `"ms"`, `"us"`, or `"ns"` (`polars.Series` subclass) | Polars `null` (separate validity bitmap; valid `-(2**63)` remains representable) |
 | `Expr.pldt` | Determined by input/output Polars `Datetime` schema | Carried in the executed Polars `Series` validity bitmap |
 
