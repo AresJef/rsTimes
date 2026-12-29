@@ -285,6 +285,113 @@ class Broken(datetime):
             audit.binary(start, object(), "Add", 2)
         self.assertFalse(any(e["effect"] == "operator" and e["line"] == 2 for e in audit.observations()))
 
+    def test_operator_timezone_callbacks_run_once(self):
+        from datetime import datetime, timedelta, timezone, tzinfo
+        import traceback
+        from rstimes import Delta, Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        forward = "rstimes.Pydt.__sub__"
+        paths = [forward, "rstimes.Pydt.__add__", "rstimes.Delta.__radd__"]
+
+        def run(right, failure, audit):
+            calls = []
+            error = failure() if failure else None
+
+            class Local(tzinfo):
+                def utcoffset(self, when):
+                    calls.append(when.year)
+                    if error and (failure is RuntimeError or len(calls) == 1):
+                        raise error
+                    return timedelta(0)
+
+                def dst(self, when):
+                    return timedelta(0)
+
+            left = Pydt(2024, 1, 2, tzinfo=Local())
+            calls.clear()
+            try:
+                if isinstance(right, Delta):
+                    result = left + right if audit is None else audit.binary(left, right, "Add", 1)
+                    return result.day, calls
+                result = left - right if audit is None else audit.binary(left, right, "Sub", 1)
+            except (ValueError, RuntimeError) as caught:
+                self.assertIs(caught, error)
+                frames = [frame.name for frame in traceback.extract_tb(caught.__traceback__)]
+                self.assertNotIn("probe_native", frames)
+                self.assertEqual(frames.count("utcoffset"), 1)
+                return type(caught), calls
+            return result.days, calls
+
+        for cls in (Pydt, datetime):
+            right = cls(2024, 1, 1, tzinfo=timezone.utc)
+            for failure in (None, ValueError, RuntimeError):
+                with self.subTest(cls=cls, failure=failure):
+                    audit = observer(paths)
+                    expected = run(right, failure, None)
+                    self.assertEqual(expected, (failure or 1, [2024]))
+                    self.assertEqual(run(right, failure, audit), expected)
+                    self.assertEqual([e["entry"] for e in audit.observations()
+                                      if e["effect"] == "operator"], [forward])
+
+        shift = Delta(days=1)
+        audit = observer(paths)
+        self.assertEqual(run(shift, None, audit), run(shift, None, None))
+        self.assertEqual([e["entry"] for e in audit.observations()
+                          if e["effect"] == "operator"], ["rstimes.Delta.__radd__"])
+
+        audit = observer(paths)
+        with self.assertRaises(TypeError):
+            audit.binary(Pydt(2024, 1, 2), datetime(2024, 1, 1, tzinfo=timezone.utc), "Sub", 1)
+        self.assertEqual([e["entry"] for e in audit.observations() if e["effect"] == "operator"], [forward])
+
+    def test_decorated_reflected_operator(self):
+        from datetime import timedelta
+        from functools import wraps
+        from rstimes import Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        forward, reverse = "rstimes.Pydt.__sub__", "rstimes.Pydt.__rsub__"
+        calls = []
+
+        def traced(fn):
+            @wraps(fn)
+            def wrapper(*args, **kwargs):
+                calls.append(args[0])
+                return fn(*args, **kwargs)
+            return wrapper
+
+        class Reflected(Pydt):
+            @traced
+            def __rsub__(self, other):
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+
+        left, right = Pydt(2024, 1, 1), Reflected(2024, 1, 2)
+        for outcome, winner in [(42, reverse), (NotImplemented, forward), (ValueError(), reverse)]:
+            with self.subTest(outcome=outcome):
+                calls.clear()
+                audit = observer([forward, reverse])
+                if isinstance(outcome, Exception):
+                    with self.assertRaises(ValueError) as raised:
+                        audit.binary(left, right, "Sub", 1)
+                    self.assertIs(raised.exception, outcome)
+                else:
+                    result = audit.binary(left, right, "Sub", 1)
+                    self.assertEqual(result, timedelta(days=-1) if outcome is NotImplemented else 42)
+                self.assertEqual(calls, [right])
+                self.assertEqual([e["entry"] for e in audit.observations()
+                                  if e["effect"] == "operator"], [winner])
+
+        class Opaque(Pydt):
+            __rsub__ = staticmethod(lambda other: 17)
+
+        audit = observer([forward, reverse])
+        self.assertEqual(audit.binary(left, Opaque(2024, 1, 2), "Sub", 1), 17)
+        self.assertFalse(any(e["effect"] == "operator" and e["entry"] == forward
+                             for e in audit.observations()))
+
     def test_numpy_delta_operator_results(self):
         from datetime import date, datetime
 

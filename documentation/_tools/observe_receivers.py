@@ -5,7 +5,7 @@ import builtins
 from collections import defaultdict
 from contextlib import redirect_stdout
 import doctest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from itertools import count
 import inspect
 import io
@@ -71,6 +71,34 @@ class Instrument(ast.NodeTransformer):
             return self.generic_visit(node)
         return self.helper("_audit_binary", node, self.visit(node.left), self.visit(node.right),
                            ast.Constant(type(node.op).__name__), ast.Constant(node.lineno))
+
+
+def native_operator(candidates, declined, kind):
+    """Infer native dispatch without replaying callbacks on the operands."""
+    for index, (slot, receiver, _, _) in enumerate(candidates):
+        if index in declined:
+            continue
+        if not isinstance(slot, (MethodDescriptorType, WrapperDescriptorType)):
+            # An opaque descriptor may have handled the operation itself.
+            return None
+        if index == 0 and len(candidates) == 2 and kind in {"Add", "Sub"}:
+            other_slot, other, _, _ = candidates[1]
+            # Temporal scalars defer to Delta's reflected numeric slots.
+            # datetime subtraction between two dates stays on the left.
+            delta = sys.modules.get("rstimes.delta")
+            numpy = sys.modules.get("numpy")
+            temporal = (date, timedelta)
+            if numpy is not None:
+                temporal += (vars(numpy).get("datetime64"), vars(numpy).get("timedelta64"))
+            if (delta is not None and vars(delta).get("Delta") in type(other).__mro__
+                    and any(cls in type(receiver).__mro__ for cls in temporal)
+                    and isinstance(other_slot, MethodDescriptorType)):
+                continue
+            if (kind == "Add" and timedelta in type(receiver).__mro__
+                    and datetime in type(other).__mro__):
+                continue
+        return index
+    return None
 
 
 class Observer:
@@ -361,66 +389,75 @@ class Observer:
     def binary(self, left, right, kind, line):
         name, execute = OPERATORS[kind]
         reverse = "__r" + name[2:]
-        watched = []
-        native = False
         candidates = []
-        for receiver, other, operation in ((left, right, name), (right, left, reverse)):
+        for receiver, operation in ((left, name), (right, reverse)):
             path, actor = self.member(receiver, operation)
-            slot = inspect.getattr_static(type(receiver), operation, None)
-            if path in self.inventory:
-                self.record(path, actor, "operator-candidate", line)
-                if isinstance(slot, (MethodDescriptorType, WrapperDescriptorType)):
-                    native = True
-            if isinstance(slot, FunctionType) and slot.__code__.co_argcount:
-                watched.append((slot.__code__, path, actor, receiver))
+            self.record(path, actor, "operator-candidate", line)
             if operation == reverse and type(left) is type(right):
                 continue
-            candidates.append((slot, receiver, other, path, actor))
+            slot = inspect.getattr_static(type(receiver), operation, None)
+            if slot is not None:
+                candidates.append((slot, receiver, path, actor))
 
-        python_hit = False
+        tracked = any(path in self.inventory for _, _, path, _ in candidates)
+        if (len(candidates) == 2 and type(left) in type(right).__mro__[1:]
+                and candidates[1][0] is not inspect.getattr_static(type(left), reverse, None)):
+            candidates.reverse()
+
+        # Match the receiver on entry, before the method can rebind its locals.
+        # An exceptional exit counts as a hit. Only NotImplemented declines.
+        watched = [(slot.__code__, receiver, index)
+                   for index, (slot, receiver, _, _) in enumerate(candidates)
+                   if tracked and isinstance(slot, FunctionType)]
+        winner = None
+        declined = set()
 
         def called(frame, event, arg):
-            nonlocal python_hit
-            if event != "return" or arg is NotImplemented:
+            nonlocal winner
+            if frame.f_back is not caller:
                 return
-            for code, path, actor, receiver in watched:
-                if frame.f_code is code and frame.f_locals.get(code.co_varnames[0]) is receiver:
-                    python_hit = True
-                    self.record(path, actor, "operator", line)
-
-        def probe_native(failed):
-            # Exposed descriptors can differ from the numeric slots used by
-            # CPython. Probe only for attribution, never for the actual result.
-            if (type(left) in type(right).__mro__[1:]
-                    and candidates[-1][0] is not inspect.getattr_static(type(left), reverse, None)):
-                candidates.reverse()
-            for slot, receiver, other, path, actor in candidates:
-                if not isinstance(slot, (MethodDescriptorType, WrapperDescriptorType)):
+            if event == "return" and winner is not None and arg is NotImplemented:
+                declined.add(winner)
+                winner = None
+            if event != "call":
+                return
+            for code, receiver, index in watched:
+                if code is not frame.f_code:
                     continue
-                try:
-                    probe = slot.__get__(receiver, type(receiver))(other)
-                except BaseException:
-                    accepted = failed
+                if code.co_argcount:
+                    first = frame.f_locals.get(code.co_varnames[0])
+                elif code.co_flags & inspect.CO_VARARGS:
+                    args = frame.f_locals[code.co_varnames[code.co_kwonlyargcount]]
+                    first = args[0] if args else None
                 else:
-                    if probe is NotImplemented:
-                        continue
-                    accepted = not failed
-                if accepted and path in self.inventory:
-                    self.record(path, actor, "operator", line)
-                break
+                    continue
+                if first is receiver:
+                    winner = index
+                    break
 
-        failed = True
+        unsupported = False
         if watched:
+            caller = sys._getframe()
             previous = sys.getprofile()
             sys.setprofile(called)
         try:
             result = execute(left, right)
-            failed = False
+        except TypeError as error:
+            # A TypeError raised inside an operand (including a timezone
+            # callback) is different from CPython exhausting both slots.
+            unsupported = (type(error) is TypeError and error.__traceback__.tb_next is None
+                           and len(error.args) == 1 and type(error.args[0]) is str
+                           and error.args[0].startswith("unsupported operand type(s) for "))
+            raise
         finally:
             if watched:
                 sys.setprofile(previous)
-            if native and not python_hit:
-                probe_native(failed)
+                del caller
+            if tracked and winner is None and not unsupported:
+                winner = native_operator(candidates, declined, kind)
+            if winner is not None:
+                _, _, path, actor = candidates[winner]
+                self.record(path, actor, "operator", line)
         self.register_output(result, self.flow((left, right)))
         return result
 
