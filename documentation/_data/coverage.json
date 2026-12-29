@@ -20378,8 +20378,7 @@
         "nogil315",
         "core",
         "polars-only"
-      ],
-      "guide_link_only": true
+      ]
     },
     {
       "path": "rstimes.Delta.__array_priority__",
@@ -21306,7 +21305,9 @@
         "delta-round-at-datetime-result",
         "delta-combined-months-versus-two-moves",
         "delta-numpy-duration-plus-delta",
-        "home-delta-month"
+        "home-delta-month",
+        "units-project-nanos-at-destination",
+        "home-pydt-month"
       ],
       "profiles": [
         "core",
@@ -21327,6 +21328,7 @@
         "datetime-result",
         "direct-method",
         "duration-directions",
+        "exact-delta",
         "field-merge-vs-sequence",
         "month-end",
         "month-end-fit",
@@ -21342,8 +21344,10 @@
         "reflected-dispatch",
         "return-type",
         "return-types",
+        "scalar",
         "stdlib-date-result",
         "subtraction",
+        "target-precision",
         "ties-to-even",
         "timestamp",
         "unit",
@@ -21360,8 +21364,7 @@
         "nogil315",
         "core",
         "polars-only"
-      ],
-      "guide_link_only": true
+      ]
     },
     {
       "path": "rstimes.Delta.__reduce__",
@@ -23062,7 +23065,9 @@
         "pddt-report-missing-date",
         "pddt-select-dst-occurrences-by-row",
         "pddt-use-index-in-dataframe",
-        "pddt-export-arrow-native-ticks"
+        "pddt-export-arrow-native-ticks",
+        "concepts-bare-ticks-and-missing",
+        "upgrade-bare-tick-vs-seconds"
       ],
       "profiles": [
         "core",
@@ -23116,6 +23121,7 @@
         "explicit-adapter",
         "explicit-upgrade",
         "fixed-unit-error",
+        "float-error",
         "full-position-mask",
         "half-hour-gap",
         "historical-candidates",
@@ -23130,6 +23136,7 @@
         "lossless-construction",
         "mask-length",
         "metadata",
+        "missing",
         "missing-date",
         "missing-pandas",
         "mixed-input",
@@ -23152,11 +23159,14 @@
         "parser-options",
         "position-mask",
         "positional-order",
+        "range-endpoint",
         "raw-Arrow-rejection",
+        "raw-ticks",
         "registration-error",
         "reserved-NaT",
         "return-type",
         "scalar-error",
+        "seconds",
         "shape-error",
         "single-iterator",
         "source-before-target",
@@ -27944,7 +27954,8 @@
         "pddt-schedule-three-working-days",
         "pddt-keep-workday-submicro-offset",
         "pddt-zero-custom-month-ends",
-        "pddt-even-interval-grid"
+        "pddt-even-interval-grid",
+        "concepts-bare-ticks-and-missing"
       ],
       "profiles": [
         "current",
@@ -27976,6 +27987,7 @@
         "exact-endpoint-grid",
         "fiscal-delegation",
         "fixed-grid",
+        "float-error",
         "frequency-error",
         "gap-policy",
         "general-offset",
@@ -27983,12 +27995,16 @@
         "integer-index",
         "mask-before-inclusive",
         "mature-result-type",
+        "missing",
         "nanosecond-resolution",
         "normalize",
         "normalized-offset",
         "ns-default",
         "precision-error",
+        "range-endpoint",
+        "raw-ticks",
         "rolled-endpoint",
+        "seconds",
         "start-end-periods",
         "subsecond-business-offset",
         "type-error",
@@ -30501,9 +30517,12 @@
       },
       "examples": [
         "pddt-factory-sizes-and-numbers",
-        "reader-pddt-three-epoch-inputs"
+        "reader-pddt-three-epoch-inputs",
+        "concepts-bare-ticks-and-missing",
+        "upgrade-bare-tick-vs-seconds"
       ],
       "profiles": [
+        "current",
         "full",
         "nogil314",
         "nogil315",
@@ -30518,12 +30537,16 @@
         "bool-error",
         "collection",
         "eager",
+        "float-error",
         "fraction",
         "integer-only",
         "lossless-error",
         "missing",
+        "range-endpoint",
+        "raw-ticks",
         "reader-example",
         "scalar-size",
+        "seconds",
         "size-zero",
         "text-error",
         "three-epoch-inputs"
@@ -37251,7 +37274,8 @@
       },
       "examples": [
         "pddt-text-and-combine-factories",
-        "pddt-parse-format-to-utc"
+        "pddt-parse-format-to-utc",
+        "upgrade-catch-parse-and-compute-errors"
       ],
       "profiles": [
         "current",
@@ -37268,10 +37292,13 @@
         "UTC-target",
         "clock-source",
         "complete-format-error",
+        "compute-error",
         "date-source",
+        "format-error",
         "length-error",
         "missing",
         "mixed-source-offsets",
+        "parse-error",
         "precision",
         "size-zero-zone",
         "strptime",
@@ -42034,7 +42061,9 @@
         "compat-reject-custom-date-target",
         "exchange-roundtrip-full-date-tick",
         "pldt-constructor-source-ownership",
-        "pldt-wide-tick-error"
+        "pldt-wide-tick-error",
+        "concepts-bare-ticks-and-missing",
+        "upgrade-bare-tick-vs-seconds"
       ],
       "profiles": [
         "core",
@@ -42104,6 +42133,7 @@
         "explicit-name",
         "external-source",
         "first-invalid-row",
+        "float-error",
         "full-int64-domain",
         "full-position-mask",
         "full-row-mask",
@@ -42149,7 +42179,9 @@
         "positional-labels",
         "precision",
         "precision-error",
+        "range-endpoint",
         "raw-Arrow-via-Polars",
+        "raw-ticks",
         "return-type",
         "round-trip",
         "round_ok",
@@ -55890,13 +55922,15 @@
       "examples": [
         "pldt-numeric-factories",
         "pldt-attach-or-convert-epoch",
-        "reader-pldt-three-epoch-inputs"
+        "reader-pldt-three-epoch-inputs",
+        "upgrade-bare-tick-vs-seconds"
       ],
       "profiles": [
         "current",
         "full",
         "nogil314",
         "nogil315",
+        "pandas2",
         "polars-only",
         "windows-full"
       ],
@@ -55923,10 +55957,13 @@
         "epoch-seconds",
         "fraction",
         "integer-only",
+        "missing",
         "no-length-one-broadcast",
         "precision-error",
+        "raw-ticks",
         "reader-example",
         "scalar-size",
+        "seconds",
         "shape-error",
         "strict-bool",
         "three-epoch-inputs"
@@ -71114,9 +71151,7 @@
         "recipe-calendar-destination-resolution",
         "free-threaded-actual-date-work",
         "pydt-add-dateutil-month",
-        "calendar-recipe-month-to-leap-day",
-        "units-project-nanos-at-destination",
-        "home-pydt-month"
+        "calendar-recipe-month-to-leap-day"
       ],
       "profiles": [
         "core",
@@ -71147,7 +71182,6 @@
         "date-vs-duration",
         "dateutil",
         "dateutil-arithmetic",
-        "exact-delta",
         "external-result",
         "float-error",
         "forward",
@@ -71161,9 +71195,7 @@
         "reflected",
         "scalar",
         "sub-ns-error",
-        "target-precision",
         "text-date",
-        "ties-to-even",
         "weekday-selection"
       ],
       "dependency_profiles_available": [
@@ -74344,7 +74376,8 @@
         "pydt-numeric-factories",
         "pydt-seconds-protocol",
         "pydt-factory-subtypes-and-index",
-        "reader-pydt-three-epoch-inputs"
+        "reader-pydt-three-epoch-inputs",
+        "pydt-compare-epoch-factories"
       ],
       "profiles": [
         "core",
@@ -74358,22 +74391,31 @@
       "owner": "rstimes.Pydt",
       "scenarios": [
         "None-error",
+        "binary-float",
         "bool-error",
         "boolean-error",
+        "bytes-error",
         "calendar-zone-attach",
+        "decimal-error",
         "eager",
+        "epoch-units",
         "float-error",
-        "float-protocol",
+        "float-only-error",
+        "fraction-error",
+        "index-once",
+        "instant",
         "integer-index",
+        "integer-microseconds",
         "negative",
-        "optional-numeric-role",
+        "negative-floor",
         "reader-example",
         "return-type",
         "subclass",
-        "text-error",
         "three-epoch-inputs",
+        "ties-to-even",
         "timezone-attach",
         "timezone-convert",
+        "wall-clock",
         "zero"
       ],
       "dependency_profiles_available": [
@@ -74487,7 +74529,9 @@
         "pydt-seconds-protocol",
         "pydt-factory-subtypes-and-index",
         "pydt-clock-seconds-versus-unix-seconds",
-        "reader-pydt-three-epoch-inputs"
+        "reader-pydt-three-epoch-inputs",
+        "upgrade-explicit-float-conversion",
+        "pydt-compare-epoch-factories"
       ],
       "profiles": [
         "core",
@@ -74501,24 +74545,35 @@
       "owner": "rstimes.Pydt",
       "scenarios": [
         "None-error",
+        "binary-float",
         "bool-error",
         "boolean-error",
+        "bytes-error",
         "calendar-zone-attach",
+        "decimal-error",
         "eager",
+        "epoch-units",
+        "explicit-float",
         "explicit-zone",
         "float-error",
-        "float-protocol",
+        "float-only-error",
+        "fraction-error",
+        "index-once",
+        "instant",
         "integer-index",
+        "integer-microseconds",
         "negative",
-        "optional-numeric-role",
+        "negative-floor",
         "reader-example",
         "return-type",
+        "seconds",
         "subclass",
-        "text-error",
         "three-epoch-inputs",
+        "ties-to-even",
         "timezone-attach",
         "timezone-convert",
         "utc-seconds",
+        "wall-clock",
         "wall-seconds",
         "zero"
       ],
@@ -74568,7 +74623,8 @@
         "pydt-seconds-protocol",
         "pydt-factory-subtypes-and-index",
         "pydt-clock-seconds-versus-unix-seconds",
-        "reader-pydt-three-epoch-inputs"
+        "reader-pydt-three-epoch-inputs",
+        "pydt-compare-epoch-factories"
       ],
       "profiles": [
         "core",
@@ -74582,24 +74638,33 @@
       "owner": "rstimes.Pydt",
       "scenarios": [
         "None-error",
+        "binary-float",
         "bool-error",
         "boolean-error",
+        "bytes-error",
         "calendar-zone-attach",
+        "decimal-error",
         "eager",
+        "epoch-units",
         "explicit-zone",
         "float-error",
-        "float-protocol",
+        "float-only-error",
+        "fraction-error",
+        "index-once",
+        "instant",
         "integer-index",
+        "integer-microseconds",
         "negative",
-        "optional-numeric-role",
+        "negative-floor",
         "reader-example",
         "return-type",
         "subclass",
-        "text-error",
         "three-epoch-inputs",
+        "ties-to-even",
         "timezone-attach",
         "timezone-convert",
         "utc-seconds",
+        "wall-clock",
         "wall-seconds",
         "zero"
       ],
@@ -75732,7 +75797,9 @@
         }
       },
       "examples": [
-        "pydt-calendar-queries"
+        "pydt-calendar-queries",
+        "upgrade-pydt-positional-self",
+        "pydt-positional-only-self"
       ],
       "profiles": [
         "core",
@@ -75744,12 +75811,16 @@
       "owner": "rstimes.Pydt",
       "scenarios": [
         "all-query-fields",
+        "bound-method",
         "invalid-name",
         "matching",
         "nonmatching",
+        "positional-self",
         "property-vs-method",
         "return-type",
-        "type-error"
+        "type-error",
+        "unbound-method",
+        "unchanged-identity"
       ],
       "dependency_profiles_available": [
         "full",
@@ -80607,17 +80678,21 @@
       "owner": "rstimes.Pydt",
       "scenarios": [
         "None-error",
+        "binary-float",
         "bool-error",
         "boolean-error",
+        "bytes-error",
         "calendar-zone-attach",
+        "decimal-error",
         "float-error",
-        "float-protocol",
+        "float-only-error",
+        "fraction-error",
+        "index-once",
         "integer-index",
+        "integer-microseconds",
         "negative",
-        "optional-numeric-role",
         "return-type",
         "subclass",
-        "text-error",
         "timezone-attach",
         "timezone-convert",
         "zero"
@@ -84319,11 +84394,14 @@
         "error-responsibilities",
         "error-original-callback",
         "parse-reject-impossible-day",
-        "ref-parse-field-error"
+        "ref-parse-field-error",
+        "upgrade-catch-parse-and-compute-errors"
       ],
       "profiles": [
         "core",
+        "current",
         "full",
+        "pandas2",
         "windows-full"
       ],
       "status": "reviewed",
@@ -84332,6 +84410,7 @@
       "scenarios": [
         "NotImplemented",
         "args",
+        "compute-error",
         "constructor",
         "domain-error",
         "entry-context",
@@ -84339,6 +84418,7 @@
         "exception-type",
         "field-error",
         "format",
+        "format-error",
         "hash",
         "identity",
         "note",
@@ -87486,7 +87566,8 @@
         "unix-ms-round-trip",
         "unix-ms-input-and-range",
         "unix-ms-errors",
-        "unix-ms-restore-utc-datetime"
+        "unix-ms-restore-utc-datetime",
+        "pydt-compare-epoch-factories"
       ],
       "profiles": [
         "core",
@@ -87499,13 +87580,17 @@
       "scenarios": [
         "UTC-result",
         "aware",
+        "epoch-units",
+        "instant",
         "int-subclass",
         "negative-floor",
         "negative-tick",
         "normal",
         "overflow",
         "return-type",
-        "type-error"
+        "ties-to-even",
+        "type-error",
+        "wall-clock"
       ],
       "dependency_profiles_available": [
         "full",

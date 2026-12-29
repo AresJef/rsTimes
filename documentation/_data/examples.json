@@ -13,14 +13,14 @@
         "public-install",
         "windows-full"
       ],
-      "expectation_basis": "Installed distribution metadata of the bound 1.2.0 wheel.",
+      "expectation_basis": "Installed distribution metadata of the bound 2.0.0 wheel.",
       "scenarios": [
         "public-install",
         "version"
       ],
       "reviewed": true,
       "checks": [
-        "assert type(installed) is str and installed == '1.2.0'"
+        "assert type(installed) is str and installed == '2.0.0'"
       ]
     },
     {
@@ -528,7 +528,7 @@
         "public-install",
         "windows-full"
       ],
-      "expectation_basis": "Original NumPy tick/unit roles, Unix epoch+/-1day,1500ns->2us, average Y/M constants; native source confirms unsupported-unit TypeError/NaT ValueError.",
+      "expectation_basis": "NumPy tick units, Unix epoch offsets and ties to even. Unsupported units and NaT raise ValueError.",
       "scenarios": [
         "numpy-directions",
         "all-supported-date-units",
@@ -781,7 +781,7 @@
         "full",
         "windows-full"
       ],
-      "expectation_basis": "Gregorian year0epoch=-719528days; integer ns beyondint64",
+      "expectation_basis": "Year zero is 719528 days before the epoch. Integer nanoseconds can exceed int64, while parse_str raises OverflowError for year zero.",
       "scenarios": [
         "scalar-input-role",
         "return-and-type",
@@ -1421,7 +1421,7 @@
         "full",
         "windows-full"
       ],
-      "expectation_basis": "independent Unix constants, negative floor and standard datetime1..9999boundaries",
+      "expectation_basis": "Unix millisecond constants, negative floor and datetime year bounds. Integer scalars and a single __index__ call supply exact ticks.",
       "scenarios": [
         "normal",
         "return-type",
@@ -1672,13 +1672,16 @@
         "full",
         "windows-full"
       ],
-      "expectation_basis": "actual single float callback;Decimal1.5s;strict numeric roles",
+      "expectation_basis": "Read __index__ once and accept binary floats for seconds. Reject float-only objects, Decimal, Fraction, bool and bytes.",
       "scenarios": [
-        "float-protocol",
-        "optional-numeric-role",
+        "index-once",
+        "binary-float",
+        "float-only-error",
+        "decimal-error",
+        "fraction-error",
         "bool-error",
-        "text-error",
-        "float-error"
+        "bytes-error",
+        "integer-microseconds"
       ],
       "reviewed": true,
       "format": "contract"
@@ -2673,7 +2676,7 @@
         "full",
         "windows-full"
       ],
-      "expectation_basis": "independent365.2425averageYduration;floorns/1000beforeoperation",
+      "expectation_basis": "Average year of 365.2425 days and floor conversion to microseconds. Sub-nanosecond units raise ValueError and year 10000 raises OverflowError.",
       "scenarios": [
         "all-NumPy-duration-units",
         "negative-floor",
@@ -14212,7 +14215,7 @@
       "id": "units-project-nanos-at-destination",
       "covers": [
         "rstimes.Delta",
-        "rstimes.Pydt.__add__"
+        "rstimes.Delta.__radd__"
       ],
       "format": "python",
       "profiles": [
@@ -16390,7 +16393,7 @@
       "page": "index.md",
       "format": "python",
       "covers": [
-        "rstimes.Pydt.__add__",
+        "rstimes.Delta.__radd__",
         "rstimes.Delta"
       ],
       "profiles": [
@@ -16628,6 +16631,191 @@
         "none-result"
       ],
       "reviewed": true
+    },
+    {
+      "id": "concepts-bare-ticks-and-missing",
+      "page": "getting-started/concepts.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pddt",
+        "rstimes.Pldt",
+        "rstimes.Pddt.fromseconds",
+        "rstimes.Pddt.date_range"
+      ],
+      "profiles": [
+        "current",
+        "full",
+        "pandas2",
+        "windows-full"
+      ],
+      "expectation_basis": "One raw millisecond stays one tick. One second spans 1000 ticks. NaN marks a missing row but cannot start a range.",
+      "scenarios": [
+        "raw-ticks",
+        "missing",
+        "seconds",
+        "range-endpoint",
+        "float-error"
+      ],
+      "reviewed": true,
+      "checks": [
+        "assert Pddt([1, float('nan')], unit='ms').asi8.tolist() == [1, -(2**63)]",
+        "assert Pldt([1, float('nan')], unit='ms').to_physical().to_list() == [1, None]",
+        "assert Pddt.fromseconds([1.0], unit='ms').asi8.tolist() == [1000]"
+      ]
+    },
+    {
+      "id": "upgrade-bare-tick-vs-seconds",
+      "page": "compatibility/migration.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pddt",
+        "rstimes.Pldt",
+        "rstimes.Pddt.fromseconds",
+        "rstimes.Pldt.fromseconds"
+      ],
+      "profiles": [
+        "current",
+        "full",
+        "pandas2",
+        "windows-full"
+      ],
+      "expectation_basis": "A second is 1000 milliseconds. Missing ticks use the pandas NaT sentinel or a Polars null.",
+      "scenarios": [
+        "raw-ticks",
+        "missing",
+        "seconds"
+      ],
+      "reviewed": true,
+      "checks": [
+        "assert Pddt([1, float('nan')], unit='ms').asi8.tolist() == [1, -(2**63)]",
+        "assert Pldt([1, float('nan')], unit='ms').to_physical().to_list() == [1, None]",
+        "assert Pddt.fromseconds([1.0], unit='ms').asi8.tolist() == [1000]",
+        "assert Pldt.fromseconds([1.0], unit='ms').to_physical().to_list() == [1000]"
+      ]
+    },
+    {
+      "id": "upgrade-explicit-float-conversion",
+      "page": "compatibility/migration.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pydt.fromseconds"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "The binary float 1.5 represents one second and 500000 microseconds exactly.",
+      "scenarios": [
+        "explicit-float",
+        "seconds"
+      ],
+      "reviewed": true,
+      "checks": [
+        "assert type(value) is Pydt and value == Pydt(1970, 1, 1, 0, 0, 1, 500000)"
+      ]
+    },
+    {
+      "id": "upgrade-pydt-positional-self",
+      "page": "compatibility/migration.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pydt.is_year"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "The bound and unbound calls both test the year of the same May 2024 date.",
+      "scenarios": [
+        "positional-self",
+        "bound-method",
+        "unbound-method"
+      ],
+      "reviewed": true,
+      "checks": [
+        "assert dt.is_year(year=2024) is True and Pydt.is_year(dt, year=2024) is True"
+      ]
+    },
+    {
+      "id": "upgrade-catch-parse-and-compute-errors",
+      "page": "compatibility/migration.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pddt.strptime",
+        "rstimes.errors.ParseError"
+      ],
+      "profiles": [
+        "current",
+        "full",
+        "pandas2",
+        "windows-full"
+      ],
+      "expectation_basis": "Invalid date text fails during direct parsing. An incomplete ISO week format fails at construction and invalid expression data fails at execution.",
+      "scenarios": [
+        "parse-error",
+        "format-error",
+        "compute-error"
+      ],
+      "reviewed": true,
+      "checks": [
+        "assert frame['raw'].to_list() == ['2024-01-31', 'not-a-date']",
+        "assert issubclass(ParseError, ValueError)"
+      ]
+    },
+    {
+      "id": "pydt-compare-epoch-factories",
+      "page": "guides/pydt.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pydt.fromseconds",
+        "rstimes.Pydt.fromtimestamp",
+        "rstimes.Pydt.frommicroseconds",
+        "rstimes.from_unix_ms"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Tokyo is nine hours ahead of UTC at the epoch. Negative half a microsecond floors to minus one or rounds to even zero.",
+      "scenarios": [
+        "epoch-units",
+        "wall-clock",
+        "instant",
+        "negative-floor",
+        "ties-to-even"
+      ],
+      "reviewed": true,
+      "checks": [
+        "from datetime import datetime, timezone",
+        "assert type(unix_dt) is datetime and unix_dt == datetime(1970, 1, 1, 0, 0, 0, 1000, timezone.utc)",
+        "assert Pydt.fromseconds(-0.0000005).microsecond == 999999"
+      ]
+    },
+    {
+      "id": "pydt-positional-only-self",
+      "page": "guides/pydt.md",
+      "format": "python",
+      "covers": [
+        "rstimes.Pydt.is_year"
+      ],
+      "profiles": [
+        "core",
+        "full",
+        "windows-full"
+      ],
+      "expectation_basis": "Both forms pass the same positional receiver. A replacement with no changes preserves identity.",
+      "scenarios": [
+        "positional-self",
+        "unchanged-identity"
+      ],
+      "reviewed": true,
+      "checks": [
+        "assert dt.is_year(year=2024) is True and Pydt.is_year(dt, year=2024) is True",
+        "assert replace(dt) is dt"
+      ]
     }
   ]
 }
