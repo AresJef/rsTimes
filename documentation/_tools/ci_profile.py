@@ -23,6 +23,13 @@ projections = {'core': 'core', 'polars-only': 'polars-only',
                    'inventory314': '314', 'inventory315': '315'}
 
 
+def export_stub_audit(source, destination):
+    audit = json.loads(source.read_text())
+    audit.pop('native', None)
+    audit.pop('package', None)
+    destination.write_text(json.dumps(audit, indent=2) + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True)
@@ -122,9 +129,7 @@ def main():
     if args.profile == 'full':
         for filename in ('source-tag.json', 'source-sdist.json', 'deeplinks.json', 'regional.json'):
             (output / filename).write_bytes((work / filename).read_bytes())
-        audit = json.loads((work / 'stub-audit/public-docs-audit.json').read_text())
-        audit.pop('native', None)
-        (output / 'stub-audit.json').write_text(json.dumps(audit, indent=2) + '\n')
+        export_stub_audit(work / 'stub-audit/public-docs-audit.json', output / 'stub-audit.json')
     context = dict(profile=args.profile, repository=os.environ['GITHUB_REPOSITORY'],
                    commit=os.environ['GITHUB_SHA'], run_id=os.environ['GITHUB_RUN_ID'],
                    run_attempt=os.environ['GITHUB_RUN_ATTEMPT'], inventory_only=inventory_only)

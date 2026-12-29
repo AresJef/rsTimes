@@ -18,6 +18,16 @@ def validate_projection(profile, path):
             raise ValueError("Missing or wrong inventory projection for " + profile)
 
 
+def validate_stub_audit(parser, path):
+    audit = json.loads(path.read_text())
+    if audit.get('strict_standalone_examples') is not True:
+        parser.error('Installed public-stub examples require strict standalone mode')
+    if audit.get('failed_example_blocks'):
+        parser.error('Installed public-stub example blocks failed')
+    if audit['missing'] or audit['example_failures'] or not audit['examples']:
+        parser.error('Installed public-stub examples did not pass')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True)
@@ -48,9 +58,7 @@ def main():
         parser.error('Output must be fresh and producer artifacts must not contain links')
     args.output.mkdir(parents=True)
     identity = json.loads((found['full'] / 'identity.json').read_text())
-    audit = json.loads((found['full'] / 'stub-audit.json').read_text())
-    if audit['missing'] or audit['example_failures'] or not audit['examples']:
-        parser.error('Installed public-stub examples did not pass')
+    validate_stub_audit(parser, found['full'] / 'stub-audit.json')
     binding = json.loads((DOC / '_data/source-checkout.json').read_text())
     target = json.loads((DOC / 'target.json').read_text())
     for kind in ('tag', 'sdist'):

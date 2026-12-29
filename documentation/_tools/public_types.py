@@ -76,8 +76,8 @@ EXTERNAL = {
 }
 WORD = re.compile(r"\b_[A-Z][A-Za-z_0-9]*\b")
 NUMBER_TYPES = {
-    "_BinaryNumber": "An int or float for numeric inputs. Integer-only arguments require an integer index. Booleans are excluded.",
-    "_FixedAmount": "An int or float for fixed durations. Fractional amounts are allowed. Booleans are excluded.",
+    "_BinaryNumber": "An int or float for numeric inputs. Integer-only arguments require an integer index. Booleans and standalone extended-precision floats are excluded.",
+    "_FixedAmount": "An int or float for fixed durations. Fractional amounts are allowed. Booleans and standalone extended-precision floats are excluded.",
 }
 CLASS_TYPES = {
     "_ExprNamespace": "The .pldt namespace of a Polars Expr.",

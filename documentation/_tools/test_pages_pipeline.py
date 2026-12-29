@@ -1,7 +1,9 @@
 """Installed-wheel regression tests for the Pages evidence producers."""
+import argparse
 import ast
 from collections import defaultdict
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import runpy
@@ -198,6 +200,52 @@ class Pipeline(unittest.TestCase):
             unknown = ast.parse('"""Unknown\n-------\n>>> 1"""')
             with self.assertRaises(ValueError):
                 extractor["for_website"](unknown, "unknown")
+
+    def test_stub_audit_export(self):
+        expected = dict(strict_standalone_examples=True, examples=3, missing=[],
+                        example_failures=0, failed_example_blocks=0, native_sha256="digest")
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "public-docs-audit.json"
+            destination = Path(tmp) / "stub-audit.json"
+            source.write_text(json.dumps(dict(expected, native="/host/rstimes/native.so",
+                                              package="/host/rstimes")))
+            tool("ci_profile")["export_stub_audit"](source, destination)
+            self.assertEqual(json.loads(destination.read_text()), expected)
+
+    def test_stub_audit_validation(self):
+        validate = tool("assemble_evidence")["validate_stub_audit"]
+        parser = argparse.ArgumentParser()
+        audit = dict(examples=3, missing=[], example_failures=0, failed_example_blocks=0)
+        strict = dict(audit, strict_standalone_examples=True)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stub-audit.json"
+            for blocks in (0, []):
+                with self.subTest(failed_example_blocks=blocks):
+                    path.write_text(json.dumps(dict(strict, failed_example_blocks=blocks)))
+                    validate(parser, path)
+            for invalid, message in (
+                (audit, "strict standalone mode"),
+                (dict(strict, strict_standalone_examples=False), "strict standalone mode"),
+                (dict(strict, strict_standalone_examples=1), "strict standalone mode"),
+                (dict(strict, failed_example_blocks=1), "example blocks failed"),
+                (dict(strict, failed_example_blocks=["case"]), "example blocks failed"),
+            ):
+                with self.subTest(invalid=invalid), patch("sys.stderr", new_callable=StringIO) as errors:
+                    path.write_text(json.dumps(invalid))
+                    with self.assertRaises(SystemExit) as error:
+                        validate(parser, path)
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn(message, errors.getvalue())
+
+    def test_numeric_type_guide(self):
+        definitions = tool("public_types")["NUMBER_TYPES"]
+        checker = tool("check_reader_copy")
+        for name in ("_BinaryNumber", "_FixedAmount"):
+            with self.subTest(name=name):
+                text = definitions[name]
+                self.assertIn("standalone extended-precision floats are excluded", text)
+                self.assertNotRegex(text, checker["PRIVATE_TYPE"])
+                self.assertNotRegex(text, checker["NUMPY_SCALAR"])
 
     def test_projections(self):
         profiles = set(json.loads((DATA / "profiles.json").read_text())["profiles"])
