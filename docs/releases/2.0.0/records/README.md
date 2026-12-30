@@ -141,8 +141,20 @@ durations.
 | Stage A | #30 `6b2c992a` | 52732261728 / 6 | `74673254` | 52748759218 / 3 | 18245641875 | 21/21 matched, default 1.2.0 |
 | Stage B | #31 `3f56f327` | 52763797797 / 8 | `c24207b9` | 52789039595 / 11 | 18270804520 | 23/23 matched, default 2.0.0 |
 
-Earlier attempts retried hosted macOS queue cancellations where the affected
-jobs ran zero steps. Each final PR check had 15 successes and skipped deployment.
+[R16 attempt 2](https://github.com/AresJef/rsTimes/actions/runs/52703503250/attempts/2)
+had 12 successes, 2 failures, 2 skips and no cancellations. On `ubuntu-24.04`,
+[Examples / full](https://github.com/AresJef/rsTimes/actions/runs/52703503250/job/163115726629)
+failed at step 9 when pip reported `ConnectionResetError(104, 'Connection reset by peer')`
+while installing dependencies from `documentation/requirements/full.txt`.
+[Documentation acceptance](https://github.com/AresJef/rsTimes/actions/runs/52703503250/job/163121213654)
+then failed because it required every profile and the site check to pass.
+
+The other 26 earlier attempts included 47 `macos-15` jobs cancelled in the queue
+before a runner picked them up. Those jobs ran zero steps. These cancellations
+occurred on R16 attempts 1 and 3, Stage A PR attempts 1–5 and deploy attempts
+1–2, and Stage B PR attempts 1–7 and deploy attempts 1–10.
+
+Each final PR check had 15 successes and skipped deployment.
 Both deployments passed all 16 jobs. Live checks compared sampled pages and
 version entry points with the deployed files. The [documentation site](https://aresjef.github.io/rsTimes/)
 served 2.0.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 and 1.0.0. These checks establish
@@ -159,6 +171,9 @@ under `.local/dev/2.0.0-f9ce5da2`. The adoption checks passed 3,965 targeted
 tests, including 50 separate constructor comparisons, with zero skips,
 failures or errors. The adoption ledger at `.local/adopted/2.0.0-f9ce5da2`
 has manifest SHA-256 `e40cc7c3ae3fe6cfd87ae4451a1011c018fade2b6b99ed5c7bb0c49a49893020`.
+
+At local adoption, `.local/worktrees/pages` was at `76bdd454` and later
+fast-forwarded to `c24207b9` after Stage B deployment verification.
 
 The [demo configuration](../../../../demo/runtime.json) selects `public-oracle`
 for Delta, Parser and Pydt and `public-main` for Pddt. All four scripts passed

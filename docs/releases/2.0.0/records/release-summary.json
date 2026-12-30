@@ -1847,7 +1847,7 @@
         }
       }
     },
-    "earlier_attempts": "Hosted macOS runner queue cancellations with zero steps on the affected jobs.",
+    "earlier_attempts": "R16 run 52703503250 attempt 2 had 12 successes, 2 failures, 2 skips and no cancellations. On ubuntu-24.04, Examples / full (163115726629) failed at step 9 when pip encountered ConnectionResetError(104, 'Connection reset by peer') while installing dependencies from documentation/requirements/full.txt. Documentation acceptance (163121213654) then failed. Across the other 26 earlier attempts (R16 1 and 3, Stage A PR 1–5 and deploy 1–2, Stage B PR 1–7 and deploy 1–10), 47 macos-15 jobs were cancelled in the queue with runner_id=0 and no steps.",
     "stage_a": {
       "pr": 30,
       "pr_ci": {
