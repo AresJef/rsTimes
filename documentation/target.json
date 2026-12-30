@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "expected_release": "2.0.0",
   "status": "released",
-  "description": "Published rsTimes 2.0.0 distribution (Stage A: exact 2.0.0 pages published while default documentation remains 1.2.0).",
+  "description": "Published rsTimes 2.0.0 distribution.",
   "publication_allowed": true,
   "source_commit": "f9ce5da29dbaf235de0ef657b0266739ddf295c6",
   "source_tag": "v2.0.0",
@@ -16,5 +16,5 @@
     "1.1.0": "retained-1.1.0.json",
     "1.0.0": "previous-site.json"
   },
-  "default_version": "1.2.0"
+  "default_version": "2.0.0"
 }
