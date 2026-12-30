@@ -2,9 +2,12 @@
   "version": "2.0.0",
   "expected_release": "2.0.0",
   "status": "candidate",
-  "description": "Local rsTimes 2.0.0 candidate.",
+  "description": "Candidate rsTimes 2.0.0 distribution.",
   "publication_allowed": false,
-  "source_commit": "b27225f710f0714689dca9bfa8a32913a735f898",
+  "source_commit": "f9ce5da29dbaf235de0ef657b0266739ddf295c6",
+  "source_tag": "v2.0.0",
+  "github_release_url": "https://github.com/AresJef/rsTimes/releases/tag/v2.0.0",
+  "pypi_url": "https://pypi.org/project/rsTimes/2.0.0/",
   "publication_stage": "redirect",
   "retained_versions": {
     "1.2.0": "retained-1.2.0.json",
@@ -13,5 +16,9 @@
     "1.1.0": "retained-1.1.0.json",
     "1.0.0": "previous-site.json"
   },
-  "default_version": "1.2.0"
+  "default_version": "1.2.0",
+  "verified_ci": {
+    "run_id": 52672542313,
+    "attempt": 1
+  }
 }
