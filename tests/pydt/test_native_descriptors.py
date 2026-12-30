@@ -6,9 +6,7 @@ from concurrent.futures import CancelledError, ThreadPoolExecutor
 import ctypes
 from datetime import UTC, datetime, timedelta, tzinfo
 import inspect
-import multiprocessing
 from pathlib import Path
-import pickle
 import sys
 import types
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,6 +16,8 @@ import pytest
 
 from rstimes import Pydt, _native, pydt
 from rstimes._core import localization
+
+from rstimes_test_support.subproc import spawn_roundtrip
 
 pytestmark = pytest.mark.core
 
@@ -202,8 +202,7 @@ def test_spawn_and_version_one():
     fields = (2024, 2, 29, 1, 2, 3, 4)
     value = pydt._restore_pydt(Pydt, 1, fields, UTC, 1)
     value.marker = "preserved"
-    with multiprocessing.get_context("spawn").Pool(1) as pool:
-        restored = pool.apply_async(pickle.loads, (pickle.dumps(value),)).get(timeout=30)
+    restored = spawn_roundtrip(value)
     assert type(restored) is Pydt
     assert restored == datetime(*fields, tzinfo=UTC, fold=1)
     assert restored.fold == 1 and restored.marker == "preserved"

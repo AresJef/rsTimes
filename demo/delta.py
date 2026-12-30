@@ -750,7 +750,7 @@ def errors_demo(iterations: int = DEFAULT_ITERATIONS, repeats: int = DEFAULT_REP
               difference="E04", rust_expected=lambda: "TypeError"),
         _Case("属性只读", "delta.days = 2", lambda: _expect_error(lambda: setattr(d_o, "days", 2), AttributeError), lambda: _expect_error(lambda: setattr(d_r, "days", 2), AttributeError)),
         _Case("不支持排序", "delta < other_delta", lambda: _expect_error(lambda: d_o < DeltaO(days=2), TypeError), lambda: _expect_error(lambda: d_r < DeltaR(days=2), TypeError)),
-        _Case("日期超出范围", "date(9999, 12, 31) + Delta(days=1)", lambda: _expect_error(lambda: date(9999, 12, 31) + d_o, ValueError), lambda: _expect_error(lambda: date(9999, 12, 31) + d_r, ValueError)),
+        _Case("日期超出范围", "date(9999, 12, 31) + Delta(days=1)", lambda: _expect_error(lambda: date(9999, 12, 31) + d_o, ValueError), lambda: _expect_error(lambda: date(9999, 12, 31) + d_r, OverflowError), difference="Q3/Q5", rust_expected=lambda: "OverflowError"),
         _Case("不支持的普通加法", "delta + object()", lambda: _expect_error(lambda: d_o + object(), TypeError), lambda: _expect_error(lambda: d_r + object(), TypeError)),
         _Case("原生方法返回 NotImplemented", "delta.__add__(object())", lambda: d_o.__add__(object()), lambda: d_r.__add__(object())),
         _Case("反向 Delta 加减不接收 Delta", "delta.__radd__(other_delta), delta.__rsub__(other_delta)", lambda: (d_o.__radd__(DeltaO()), d_o.__rsub__(DeltaO())), lambda: (d_r.__radd__(DeltaR()), d_r.__rsub__(DeltaR()))),

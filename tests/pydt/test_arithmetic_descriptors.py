@@ -5,15 +5,15 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes
 from datetime import date, datetime, timedelta
 import inspect
-import multiprocessing
 from pathlib import Path
-import pickle
 import types
 
 import numpy as np
 import pytest
 
 from rstimes import Delta, Pydt, _native, pydt
+
+from rstimes_test_support.subproc import spawn_roundtrip
 
 pytestmark = pytest.mark.core
 
@@ -184,8 +184,7 @@ def test_not_implemented_and_fallback():
 @pytest.mark.free_threaded
 def test_spawn_pickle_and_concurrent_arithmetic():
     value = Pydt(2024, 3, 1)
-    with multiprocessing.get_context("spawn").Pool(1) as pool:
-        restored = pool.apply_async(pickle.loads, (pickle.dumps(value),)).get(timeout=30)
+    restored = spawn_roundtrip(value)
     assert type(restored) is Pydt and restored == value
 
     def calculate(days):
