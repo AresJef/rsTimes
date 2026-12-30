@@ -17,6 +17,15 @@ def problems(html):
 
 
 class ReaderCopyTest(unittest.TestCase):
+    def test_numeric_type_guide(self):
+        definitions = runpy.run_path(str(Path(__file__).with_name("public_types.py")))["NUMBER_TYPES"]
+        for name in ("_BinaryNumber", "_FixedAmount"):
+            with self.subTest(name=name):
+                text = definitions[name]
+                self.assertIn("standalone extended-precision floats are excluded", text)
+                self.assertNotRegex(text, CHECKER["PRIVATE_TYPE"])
+                self.assertNotRegex(text, CHECKER["NUMPY_SCALAR"])
+
     def test_positional_separator_requires_a_visible_operand(self):
         for signature in ("is_long_year(/)", "frommicroseconds(/, us: datetime.tzinfo | str | None, tz=None)",
                           'f<span class="sig-param">/</span>'):

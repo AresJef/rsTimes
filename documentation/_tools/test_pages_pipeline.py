@@ -237,16 +237,6 @@ class Pipeline(unittest.TestCase):
                     self.assertEqual(error.exception.code, 2)
                     self.assertIn(message, errors.getvalue())
 
-    def test_numeric_type_guide(self):
-        definitions = tool("public_types")["NUMBER_TYPES"]
-        checker = tool("check_reader_copy")
-        for name in ("_BinaryNumber", "_FixedAmount"):
-            with self.subTest(name=name):
-                text = definitions[name]
-                self.assertIn("standalone extended-precision floats are excluded", text)
-                self.assertNotRegex(text, checker["PRIVATE_TYPE"])
-                self.assertNotRegex(text, checker["NUMPY_SCALAR"])
-
     def test_projections(self):
         profiles = set(json.loads((DATA / "profiles.json").read_text())["profiles"])
         producers = profiles | {"inventory314", "inventory315"}
