@@ -24,10 +24,14 @@
 ...     pass
 >>> from_unix_ms(Count(0)) == epoch
 True
+>>> calls = []
 >>> class IndexOnly:
 ...     def __index__(self):
+...         calls.append(1)
 ...         return 0
->>> for invalid in (True, np.int64(0), 0.0, '0', IndexOnly()):
+>>> (from_unix_ms(np.int64(0)) == epoch, from_unix_ms(IndexOnly()) == epoch, calls)
+(True, True, [1])
+>>> for invalid in (True, 0.0, '0', b'0'):
 ...     try:
 ...         from_unix_ms(invalid)
 ...     except TypeError:

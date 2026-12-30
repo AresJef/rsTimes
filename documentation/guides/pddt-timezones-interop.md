@@ -1,16 +1,16 @@
 # Pddt timezones, output, and interop
 
-Use this guide to handle DST localization and conversion on `Pddt`, format and export ticks or field tables, exchange data with pandas DataFrames, Apache Arrow, NumPy, and Polars, and copy or pickle `Pddt` subclasses.
+Use this guide to localize or convert `Pddt` timezones across DST transitions, format and export ticks or field tables, exchange data with pandas DataFrames, Apache Arrow, NumPy, and Polars, and copy or pickle `Pddt` subclasses.
 
 ---
 
 ## Localize, convert, and resolve DST transitions
 
-Every `Pddt` index holds one timezone across all rows. When parsing inputs with mixed offsets (or mixed naive and aware values), supply `tz=` so aware values convert to that instant while naive values localize into that zone.
+Every `Pddt` index holds one timezone across all rows. When parsing inputs with mixed offsets (or mixed naive and aware values), supply `tz=` so aware values convert to that instant while naive values localize into that zone; omitting `tz=` on mixed-zone inputs raises `ValueError`. Timezone lookup keys are bounded to **128 UTF-8 bytes total** (including `/`) and **64 UTF-8 bytes per segment** (invalid names, path traversal, and reserved device names raise `ValueError`).
 
 ### Ambiguous (fall-back) local times
 
-The default `ambiguous="raise"` rejects unresolved repeated clocks. Supported policies are `"raise"`, `"NaT"`, `"infer"`, a `bool` scalar, or a row-aligned boolean sequence (`"earliest"`, `"latest"`, and `"null"` raise `ValueError`). Following pandas convention, `True` selects the **earlier** (first) occurrence and `False` selects the **later** (second) occurrence: for a standard fall-back DST transition such as `"America/New_York"` on `2024-11-03 01:30`, `True` is daylight-saving time (`-04:00`) and `False` is standard time (`-05:00`), whereas for non-DST-transition offset setbacks (such as `"Europe/Warsaw"` `1915-08-04 23:50`, where both `+01:24` and `+01:00` have `is_dst=False`, or `"Europe/Kyiv"` `1990-07-01 01:30`, where both `+04:00` and `+03:00` have `is_dst=True`), `True`/`False` still picks the earlier versus later offset:
+The default `ambiguous="raise"` rejects unresolved repeated clocks with `ValueError`. Supported policies are `"raise"`, `"NaT"`, `"infer"`, a `bool` scalar, or a row-aligned boolean sequence (`"earliest"`, `"latest"`, and `"null"` raise `ValueError`). Following pandas convention, `True` selects the **earlier** (first) occurrence and `False` selects the **later** (second) occurrence: for a standard fall-back DST transition such as `"America/New_York"` on `2024-11-03 01:30`, `True` is daylight-saving time (`-04:00`) and `False` is standard time (`-05:00`), whereas for non-DST-transition offset setbacks (such as `"Europe/Warsaw"` `1915-08-04 23:50`, where both `+01:24` and `+01:00` have `is_dst=False`, or `"Europe/Kyiv"` `1990-07-01 01:30`, where both `+04:00` and `+03:00` have `is_dst=True`), `True`/`False` still picks the earlier versus later offset:
 
 (pddt-select-dst-occurrences-by-row)=
 ```python
@@ -34,7 +34,7 @@ for text in events.isoformat():
 
 ### Nonexistent (spring-forward) local times
 
-The default `nonexistent="raise"` rejects clocks skipped by DST. Choose `"shift_forward"` (next valid boundary), `"shift_backward"` (previous valid tick in the index's unit), `"NaT"`, or an explicit `timedelta` offset:
+The default `nonexistent="raise"` rejects clocks skipped by DST with `ValueError`. Choose `"shift_forward"` (next valid boundary), `"shift_backward"` (previous valid tick in the index's unit), `"NaT"`, or an explicit `datetime.timedelta` offset (must land on a valid wall clock; `"null"` raises `ValueError`):
 
 (pddt-move-missing-clock-forward)=
 ```python
@@ -55,13 +55,13 @@ print(events.isoformat()[0])
 
 ### Attach, convert, switch, or drop a timezone
 
-| Goal | Method |
-| --- | --- |
-| Attach a zone to naive clocks | `tz_localize(zone, ambiguous=..., nonexistent=...)` |
-| Convert aware instants to another zone | `tz_convert(zone)` or `astimezone(zone)` (`astimezone(None)` uses process-local zone) |
-| Drop zone, keeping **local wall clock** | `tz_localize(None)` or `tz_switch(None)` |
-| Drop zone, keeping **UTC clock** | `tz_convert(None)` |
-| Localize a naive index and convert in one step | `tz_switch(target, base_tz=source, naive=...)` |
+| Goal | Method | State & error rule |
+| --- | --- | --- |
+| Attach a zone to naive clocks | `tz_localize(zone, ambiguous=..., nonexistent=...)` | Passing a non-`None` zone to an already-aware `Pddt` raises `ValueError` (use `tz_convert(...)` instead). |
+| Drop zone, keeping **local wall clock** | `tz_localize(None)` or `tz_switch(None)` | Valid on aware `Pddt` indexes; strips timezone metadata without shifting local fields. |
+| Convert aware instants to another zone | `tz_convert(zone)` or `astimezone(zone)` | Calling `tz_convert(...)` on a naive `Pddt` raises `ValueError` (localize first). `astimezone(None)` uses the process-local zone. |
+| Drop zone, keeping **UTC wall clock** | `tz_convert(None)` | Converts aware instants to UTC and removes the timezone. |
+| Localize naive clocks and convert in one step | `tz_switch(target, base_tz=source, naive=...)` | Requires `base_tz` when the source is naive (`ValueError` otherwise); `naive=True` strips the target zone after converting. |
 
 (reader-pddt-timezone-choices)=
 ```python
@@ -90,7 +90,7 @@ print(switched.isoformat().tolist()[0])
 2024-01-01T15:00:00
 ```
 
-To parse IANA region names embedded inside date text before converting, register them with `Configs.add_tzone` ([Configure parsing rules](configs.md)).
+Read `events.tzinfo` (same object as `events.tz`), `events.tz_available` (`set` of available IANA names), `events.is_utc()`, and `events.is_local()`. To parse IANA region names embedded inside date text before converting, register them with `Configs.add_tzone` ([Configure parsing rules](configs.md)).
 
 ---
 
@@ -98,7 +98,7 @@ To parse IANA region names embedded inside date text before converting, register
 
 ### Microsecond / second coordinates and raw storage
 
-`tomicroseconds(utc=True)` floors aware UTC instants to a nullable `Int64` `pandas.Index` (omitting `utc=True` reads local wall-clock microseconds). `toseconds()` returns float seconds with `NaN` for `NaT`; `asi8` exposes stored ticks in the index's unit (`i64::MIN` for `NaT`); `values_naive` returns a naive local-clock NumPy view while inherited `values` uses UTC coordinates for aware indexes.
+`tomicroseconds(utc=True)` floors aware UTC instants to a nullable `Int64` `pandas.Index` (omitting `utc=True` reads local wall-clock microseconds; overflowing signed 64-bit ticks raises `OverflowError`). `toseconds()` returns float seconds with `NaN` for `NaT`; `timestamp()` returns POSIX seconds (for naive indexes, it uses the process-local zone and raises `ValueError` on local DST transitions—localize explicitly first). `asi8` exposes stored ticks in the index's unit (`-(2**63)` for `NaT`); `values_naive` returns a naive local-clock NumPy view while inherited `values` uses UTC coordinates for aware indexes.
 
 (pddt-export-utc-microseconds-and-nat)=
 ```python
@@ -140,7 +140,7 @@ print(text.tolist())
 ['12:34:56.123456789']
 ```
 
-`timedf()` (and `utctimedf()`) returns a 9-column DataFrame (`tm_year` through `tm_isdst`) of nullable integers on a `RangeIndex` (`NaT` rows become all-`<NA>`):
+`timedf()` (and `utctimedf()`) returns a 9-column DataFrame (`tm_year` through `tm_isdst`, with `tm_sec` as a whole second) of nullable integers on a `RangeIndex` (`NaT` rows become all-`<NA>`):
 
 (pddt-export-local-hours-table)=
 ```python
@@ -159,7 +159,7 @@ print(calendar["tm_hour"].tolist())
 [12, <NA>]
 ```
 
-Use `datetime()` for an object array of `Pydt` values and `pd.NaT` (projected to microseconds, years `1..9999`), or `date`, `time`, and `timetz` properties for standard Python objects.
+Use `datetime()` for an object array of `Pydt` values and `pd.NaT` (projected to microseconds, years `1..9999`), or the `date`, `time`, and `timetz` properties for standard Python objects. Exporting dates outside years `1..9999` through `datetime()` or `.date` raises `OverflowError`—keep the wide `Pddt` index and read `.year`, `.isoformat()`, or `.isocalendar()` instead.
 
 ---
 
@@ -208,7 +208,7 @@ print(column.cast(pa.int64()).to_pylist())
 [123, None]
 ```
 
-To import a raw Arrow timestamp array, wrap it in a pandas `Series` with its Arrow timestamp dtype and pass it to `Pddt(...)`. One-dimensional NumPy `datetime64` arrays (including non-contiguous slices) are decoded using their source unit and multiplier into a supported `Pddt` storage unit (`"s"`, `"ms"`, `"us"`, `"ns"`—for example, `datetime64[3ms]` becomes `"ms"` with scaled ticks and `datetime64[D]` becomes `"s"`); pass `copy=True` to isolate from mutable source buffers. Supported Polars `Date`/`Datetime` Series can construct `Pddt` (a valid Polars `-(2**63)` tick raises `OverflowError` because pandas reserves `i64::MIN` for `NaT`; see [Core concepts](../getting-started/concepts.md)).
+To import a raw Arrow timestamp array, wrap it in a pandas `Series` with its Arrow timestamp dtype and pass it to `Pddt(...)`. One-dimensional NumPy `datetime64` arrays (including non-contiguous slices) are decoded using their source unit and multiplier into a supported `Pddt` storage unit (`"s"`, `"ms"`, `"us"`, `"ns"`—for example, `datetime64[3ms]` becomes `"ms"` with scaled ticks and `datetime64[D]` becomes `"s"`); pass `copy=True` to isolate from mutable source buffers. Supported Polars `Date`/`Datetime` Series can construct `Pddt` (a valid Polars `-(2**63)` tick raises `OverflowError` because pandas reserves `-(2**63)` for `NaT`; see [Core concepts](../getting-started/concepts.md)).
 
 ### Row-wise `Delta` arithmetic
 
@@ -232,7 +232,7 @@ print(moved.strftime("%Y-%m-%d").tolist())
 ['2024-02-01', '2024-03-29']
 ```
 
-Use `timedelta` for elapsed durations and `Delta(days=1)` for calendar days; subtracting compatible dates returns a `pandas.TimedeltaIndex`.
+Across DST transitions on aware `Pddt` columns, `+ Delta(...)` shifts local wall-clock fields whereas `+ datetime.timedelta(...)` shifts elapsed UTC durations; subtracting compatible dates returns a `pandas.TimedeltaIndex`.
 
 ---
 

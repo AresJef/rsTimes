@@ -1,6 +1,6 @@
 # API reference
 
-Find exact signatures, parameters, return types, and raised exceptions for every public `rsTimes` class, function, namespace, and host protocol extracted from the installed `1.2.0` wheel. Follow an example link on any entry to jump straight to a runnable snippet.
+Find exact signatures, parameters, return types, and raised exceptions for every public `rsTimes` class, function, namespace, and host protocol extracted from the installed `2.0.0` wheel. Follow an example link on any entry to jump straight to a runnable snippet.
 
 <div class="rstimes-filter-bar">
   <input type="search" data-filter-input placeholder="Filter API reference by module, class, namespace, or task (e.g. Pldt, Expr, pandas, errors)..." aria-label="Filter API reference entries">
@@ -19,7 +19,7 @@ Find exact signatures, parameters, return types, and raised exceptions for every
   <tbody>
     <tr data-filter-row>
       <td><code>rstimes</code></td>
-      <td>Top-level exports: <code>Delta</code>, <code>Configs</code>, <code>parse</code>, <code>parse_str</code>, <code>parse_to_epoch</code>, <code>Pydt</code>, <code>Pddt</code>, <code>Pldt</code>.</td>
+      <td>Top-level exports: <code>Delta</code>, <code>Configs</code>, <code>parse</code>, <code>parse_str</code>, <code>parse_to_epoch</code>, <code>parse_to_integer</code>, <code>parse_to_float</code>, <code>to_unix_ms</code>, <code>from_unix_ms</code>, <code>Pydt</code>, <code>Pddt</code>, <code>Pldt</code>.</td>
       <td><a href="reference/rstimes/index.html">Package root</a></td>
     </tr>
     <tr data-filter-row>
@@ -29,7 +29,7 @@ Find exact signatures, parameters, return types, and raised exceptions for every
     </tr>
     <tr data-filter-row>
       <td><code>rstimes.parser</code> · <code>Configs</code>, <code>parse*</code></td>
-      <td>Date and numeric text parsing, custom vocabularies, timezone offsets, and <code>dateutil</code> adapters.</td>
+      <td>Date and numeric text parsing (<code>parse</code>, <code>parse_str</code>, <code>parse_to_epoch</code>, <code>parse_to_integer</code>, <code>parse_to_float</code>), custom vocabularies, timezone aliases, and <code>dateutil</code> adapters.</td>
       <td><a href="reference/rstimes/parser/index.html">Parser &amp; Configs reference</a></td>
     </tr>
     <tr data-filter-row>
@@ -49,12 +49,12 @@ Find exact signatures, parameters, return types, and raised exceptions for every
     </tr>
     <tr data-filter-row>
       <td><code>Pddt.pddt</code> &amp; <code>Pldt.pldt</code></td>
-      <td>Date-field replacement on <code>Pddt</code> and the registered Series/Expr date namespaces.</td>
+      <td>Date-field replacement on <code>Pddt</code> and the registered Polars <code>Series.pldt</code> / <code>Expr.pldt</code> date namespaces.</td>
       <td><a href="namespaces.html">Date namespaces</a></td>
     </tr>
     <tr data-filter-row>
       <td><code>Series.pldt</code></td>
-      <td>Registered Polars <code>Series</code> date namespace (returns eager <code>Pldt</code> or Polars columns).</td>
+      <td>Registered Polars <code>Series</code> date namespace (returns eager <code>Pldt</code>, Polars columns, arrays, or metadata).</td>
       <td><a href="polars-series.html">Series.pldt reference</a></td>
     </tr>
     <tr data-filter-row>
@@ -64,7 +64,7 @@ Find exact signatures, parameters, return types, and raised exceptions for every
     </tr>
     <tr data-filter-row>
       <td><code>rstimes.errors</code></td>
-      <td><code>RstimesError</code>, <code>ParseError</code>, <code>ConfigError</code>, <code>DependencyWarning</code>, and E01–E32 diagnostics.</td>
+      <td><code>RstimesError</code>, <code>ParseError</code>, <code>ConfigError</code>, <code>DependencyWarning</code>, standard Python exceptions, and Polars <code>ComputeError</code> rules.</td>
       <td><a href="errors.html">Errors &amp; protocols</a></td>
     </tr>
     <tr data-filter-row>

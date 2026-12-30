@@ -5,7 +5,7 @@ import builtins
 from collections import defaultdict
 from contextlib import redirect_stdout
 import doctest
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from itertools import count
 import inspect
 import io
@@ -67,10 +67,77 @@ class Instrument(ast.NodeTransformer):
         return self.attribute(node, False) if isinstance(node.ctx, ast.Load) else self.generic_visit(node)
 
     def visit_BinOp(self, node):
-        if type(node.op).__name__ not in OPERATORS:
+        kind = "TrueDiv" if isinstance(node.op, ast.Div) else type(node.op).__name__
+        if kind not in OPERATORS:
             return self.generic_visit(node)
         return self.helper("_audit_binary", node, self.visit(node.left), self.visit(node.right),
-                           ast.Constant(type(node.op).__name__), ast.Constant(node.lineno))
+                           ast.Constant(kind), ast.Constant(node.lineno))
+
+
+def loaded_member(module, name):
+    package = sys.modules.get(module)
+    return vars(package).get(name) if package is not None else None
+
+
+def native_operator(candidates, declined, kind, left, right, conversion_error):
+    """Attribute only known native protocols, without replaying an operand."""
+    if kind not in {"Add", "Sub"}:
+        return None
+    forward = OPERATORS[kind][0]
+    pydt = loaded_member("rstimes.pydt", "Pydt")
+    delta = loaded_member("rstimes.delta", "Delta")
+    numpy_date = loaded_member("numpy", "datetime64")
+    numpy_duration = loaded_member("numpy", "timedelta64")
+    relative = loaded_member("dateutil.relativedelta", "relativedelta")
+    pandas_duration = loaded_member("pandas", "Timedelta")
+    timestamp = loaded_member("pandas", "Timestamp")
+    nat = loaded_member("pandas", "NaT")
+
+    for index, (slot, receiver, _, _) in enumerate(candidates):
+        if index in declined:
+            continue
+        reflected = receiver is right and left is not right
+        operation = "__r" + forward[2:] if reflected else forward
+        other = left if reflected else right
+        bases = type(other).__mro__
+
+        def original(cls):
+            return (cls in type(receiver).__mro__
+                    and slot is inspect.getattr_static(cls, operation, None))
+
+        duration = timedelta in bases or numpy_duration in bases or relative in bases
+        if original(pydt):
+            if operation == "__rsub__":
+                # Inherited datetime slot, not Pydt's date/string parser.
+                return index if datetime in bases else None
+            if duration or (kind == "Sub" and (date in bases or str in bases)):
+                return index
+            # Pydt decodes NumPy dates before declining addition.
+            if numpy_date in bases and (kind == "Sub" or conversion_error):
+                return index
+            continue
+        if original(delta):
+            if delta in bases:
+                if not reflected:
+                    return index
+                continue
+            if duration or (nat is not None and other is nat):
+                return index
+            if (kind == "Add" or reflected) and (date in bases or numpy_date in bases):
+                return index
+            continue
+
+        # Only known, unmodified host slots may be passed over. In particular
+        # pandas Timedelta handles datetime addition but defers to Delta.
+        if not reflected and delta in bases and any(original(cls) for cls in (
+                date, datetime, timedelta, pandas_duration, timestamp, type(nat),
+                numpy_date, numpy_duration)):
+            continue
+        if (not reflected and kind == "Add" and pydt in bases
+                and (original(timedelta) or original(numpy_duration))):
+            continue
+        return None
+    return None
 
 
 class Observer:
@@ -187,8 +254,8 @@ class Observer:
         try:
             result = function(*args, **kwargs)
         except Exception as error:
-            if name in {"select", "collect"} and type_label(error) == "polars.exceptions.ComputeError":
-                plugin = re.match(r"the plugin failed with message: Pldt\.(?:pldt\.)?(\w+)\b", str(error))
+            if name in {"select", "collect", "collect_schema"} and type_label(error) == "polars.exceptions.ComputeError":
+                plugin = re.match(r"the plugin failed with message: Expr\.pldt\.(\w+):", str(error))
                 if plugin:
                     entry = "polars.Expr.pldt." + plugin[1]
                     matching = {origin for origins in columns.values() for origin in origins if origin[0] == entry}
@@ -361,30 +428,88 @@ class Observer:
     def binary(self, left, right, kind, line):
         name, execute = OPERATORS[kind]
         reverse = "__r" + name[2:]
-        watched = []
+        candidates = []
         for receiver, operation in ((left, name), (right, reverse)):
             path, actor = self.member(receiver, operation)
-            if path in self.inventory:
-                self.record(path, actor, "operator-candidate", line)
-                target = inspect.getattr_static(type(receiver), operation, None)
-                if isinstance(target, FunctionType):
-                    watched.append((target.__code__, path, actor, receiver))
+            self.record(path, actor, "operator-candidate", line)
+            if operation == reverse and type(left) is type(right):
+                continue
+            slot = inspect.getattr_static(type(receiver), operation, None)
+            if slot is not None:
+                candidates.append((slot, receiver, path, actor))
+
+        tracked = any(path in self.inventory for _, _, path, _ in candidates)
+        if (len(candidates) == 2 and type(left) in type(right).__mro__[1:]
+                and candidates[1][0] is not inspect.getattr_static(type(left), reverse, None)):
+            candidates.reverse()
+
+        # Match both operands before locals can be rebound. A native slot may
+        # call the reflected method with a converted argument during delegation.
+        watched = []
+        for index, (slot, receiver, _, _) in enumerate(candidates):
+            if tracked and isinstance(slot, FunctionType):
+                other = right if receiver is left else left
+                watched.append((slot.__code__, receiver, other, index))
+        winner = None
+        declined = set()
 
         def called(frame, event, arg):
-            if event == "call":
-                for code, path, actor, receiver in watched:
-                    if frame.f_code is code and frame.f_locals.get(code.co_varnames[0]) is receiver:
-                        self.record(path, actor, "operator", line)
+            nonlocal winner
+            if frame.f_back is not caller:
+                return
+            if event == "return" and winner is not None and arg is NotImplemented:
+                declined.add(winner)
+                winner = None
+            if event != "call":
+                return
+            for code, receiver, other, index in watched:
+                if code is not frame.f_code:
+                    continue
+                local = frame.f_locals
+                names = code.co_varnames
+                if code.co_argcount >= 2:
+                    first, second = local[names[0]], local[names[1]]
+                elif code.co_flags & inspect.CO_VARARGS:
+                    args = local[names[code.co_argcount + code.co_kwonlyargcount]]
+                    if code.co_argcount == 1 and args:
+                        first, second = local[names[0]], args[0]
+                    elif code.co_argcount == 0 and len(args) >= 2:
+                        first, second = args[:2]
+                    else:
+                        continue
+                else:
+                    continue
+                if first is receiver and second is other:
+                    winner = index
+                    break
 
+        unsupported = False
+        conversion_error = False
         if watched:
+            caller = sys._getframe()
             previous = sys.getprofile()
             sys.setprofile(called)
-            try:
-                result = execute(left, right)
-            finally:
-                sys.setprofile(previous)
-        else:
+        try:
             result = execute(left, right)
+        except (ValueError, OverflowError):
+            conversion_error = True
+            raise
+        except TypeError as error:
+            # A TypeError raised inside an operand (including a timezone
+            # callback) is different from CPython exhausting both slots.
+            unsupported = (type(error) is TypeError and error.__traceback__.tb_next is None
+                           and len(error.args) == 1 and type(error.args[0]) is str
+                           and error.args[0].startswith("unsupported operand type(s) for "))
+            raise
+        finally:
+            if watched:
+                sys.setprofile(previous)
+                del caller
+            if tracked and winner is None and not unsupported:
+                winner = native_operator(candidates, declined, kind, left, right, conversion_error)
+            if winner is not None:
+                _, _, path, actor = candidates[winner]
+                self.record(path, actor, "operator", line)
         self.register_output(result, self.flow((left, right)))
         return result
 

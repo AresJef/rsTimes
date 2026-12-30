@@ -19,6 +19,29 @@ def page(*lines):
 
 
 class UpgradeCommandsTest(unittest.TestCase):
+    def test_candidate_navigation_and_upgrade(self):
+        navigation = runpy.run_path(str(Path(__file__).with_name("check_site.py")))["check_navigation"]
+        links = [
+            ("Getting started", "getting-started/index.html"), ("Guides", "guides/index.html"),
+            ("API reference", "api/index.html"), ("Upgrade", "compatibility/migration.html"),
+            ("Troubleshooting", "troubleshooting.html"), ("Compatibility", "compatibility/index.html"),
+        ]
+        menu = '<ul class="bd-navbar-elements">' + "".join(
+            f'<li><a href="{url}">{title}</a></li>' for title, url in links
+        ) + "</ul>"
+        footer = '<footer><a href="development/index.html">Development</a></footer>'
+        menu += footer
+        navigation(menu)
+        navigation(menu.replace("</ul>", '<li><a href="development/index.html">Development</a></li></ul>'))
+        for invalid in (footer, menu.removesuffix(footer), menu.replace("migration.html", "index.html"),
+                        menu.replace("Upgrade", "Recipes"), menu.replace("</ul>", "<li><a>Extra</a></li></ul>")):
+            with self.subTest(menu=invalid), self.assertRaises(ValueError):
+                navigation(invalid)
+        command = APPROVED.replace("1.1.0", "2.0.0")
+        self.assertEqual(check_upgrade(page(command), "2.0.0"), [command])
+        with self.assertRaises(ValueError):
+            check_upgrade(page(command, command.replace("2.0.0", "1.2.0")), "2.0.0")
+
     def test_rejects_second_install_after_a_pip_global_switch(self):
         with self.assertRaises(ValueError) as raised:
             check_upgrade(page(APPROVED, GLOBAL_OLD_PIN), "1.1.0")

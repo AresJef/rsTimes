@@ -10,8 +10,14 @@
 ...     result = Pldt([1, -1, None], unit=unit, name='event')
 ...     assert type(result) is Pldt and result.dtype == pl.Datetime(unit)
 ...     assert result.to_physical().to_list() == [1, -1, None] and result.is_null().to_list() == [False, False, True]
->>> (Pldt([1]).dtype == pl.Datetime('ns'), Pldt([1.0]).to_physical().to_list())
-(True, [1])
+>>> (Pldt([1]).dtype == pl.Datetime('ns'), Pldt([float('nan')], unit='ns').to_physical().to_list())
+(True, [None])
+>>> for bad_tick in (1.0, float('inf')):
+...     try:
+...         Pldt([bad_tick])
+...     except TypeError:
+...         continue
+...     raise AssertionError('non-NaN float bare tick accepted')
 >>> minimum = Pldt([-2**63, None], unit='ns')
 >>> (minimum.to_physical().to_list(), minimum.is_null().to_list())
 ([-9223372036854775808, None], [False, True])

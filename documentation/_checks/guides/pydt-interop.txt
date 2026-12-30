@@ -26,7 +26,7 @@ datetime.timedelta(days=1)
 ...     assert (epoch - np.timedelta64(nanoseconds, 'ns')).tomicroseconds() == -microseconds
 >>> (epoch + np.timedelta64(2, '10ms')).tomicroseconds()
 20000
->>> for call, exception in ((lambda: Pydt.fromdatetime64(np.datetime64('NaT')), ValueError), (lambda: epoch - np.datetime64('NaT'), ValueError), (lambda: epoch + np.timedelta64('NaT'), ValueError), (lambda: Pydt.fromdatetime64(np.datetime64(1, 'ps')), TypeError), (lambda: epoch + np.timedelta64(1, 'ps'), TypeError), (lambda: Pydt.fromdatetime64(np.datetime64('10000-01-01', 'D')), ValueError)):
+>>> for call, exception in ((lambda: Pydt.fromdatetime64(np.datetime64('NaT')), ValueError), (lambda: epoch - np.datetime64('NaT'), ValueError), (lambda: epoch + np.timedelta64('NaT'), ValueError), (lambda: Pydt.fromdatetime64(np.datetime64(1, 'ps')), ValueError), (lambda: epoch + np.timedelta64(1, 'ps'), ValueError), (lambda: Pydt.fromdatetime64(np.datetime64('10000-01-01', 'D')), OverflowError)):
 ...     try:
 ...         call()
 ...     except exception:

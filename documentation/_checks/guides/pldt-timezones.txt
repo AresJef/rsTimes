@@ -26,7 +26,7 @@
 ...     assert converted.to_physical().to_list() == alternative.to_physical().to_list() == [0, None]
 ...     assert receiver.tz_localize(None).to_physical().to_list() == [28800000000000, None]
 ...     assert receiver.tz_switch(None).to_physical().to_list() == [28800000000000, None]
->>> for call, exception in ((lambda: wall.tz_convert('UTC'), TypeError), (lambda: aware.tz_localize('UTC'), TypeError), (lambda: wall.tz_switch('UTC'), ValueError), (lambda: wall.tz_switch('UTC', base_tz='Asia/Shanghai', naive=1), TypeError), (lambda: Pldt([0], tz=timezone(timedelta(minutes=30))), ValueError)):
+>>> for call, exception in ((lambda: wall.tz_convert('UTC'), ValueError), (lambda: aware.tz_localize('UTC'), ValueError), (lambda: wall.tz_switch('UTC'), ValueError), (lambda: wall.tz_switch('UTC', base_tz='Asia/Shanghai', naive=1), TypeError), (lambda: Pldt([0], tz=timezone(timedelta(minutes=30))), ValueError)):
 ...     try:
 ...         call()
 ...     except exception:

@@ -11,17 +11,29 @@
 ...     assert type(result) is Pddt and result.unit == unit and result.name == 'event'
 ...     assert result.asi8.tolist() == [1, -1, -9223372036854775808]
 ...     assert result.isna().tolist() == [False, False, True]
->>> (Pddt([1]).unit, Pddt([1.0]).asi8.tolist(), Pddt([-2**63], unit='us').isna().tolist())
-('ns', [1], [True])
+>>> (Pddt([1]).unit, Pddt([float('nan')], unit='ns').isna().tolist(), Pddt([-2**63], unit='us').isna().tolist())
+('ns', [True], [True])
+>>> for bad_tick in (1.0, float('inf')):
+...     try:
+...         Pddt([bad_tick])
+...     except TypeError:
+...         continue
+...     raise AssertionError('non-NaN float bare tick accepted')
 >>> (Pddt([0], tz='Asia/Shanghai').hour.tolist(), Pddt(['1970-01-01'], tz='Asia/Shanghai').hour.tolist())
 ([8], [0])
 ```
 
 ```{doctest} pddt-input-containers
->>> containers = [[0, 1, None], (0, 1, None), iter([0, 1, None]), pd.Series([0, 1, pd.NA], dtype='Int64', name='event'), pd.Index([0, 1, None]), pd.array([0, 1, None], dtype='Int64')]
+>>> containers = [[0, 1, None], (0, 1, None), iter([0, 1, None]), pd.Series([0, 1, pd.NA], dtype='Int64', name='event'), pd.Index([0, 1, pd.NA], dtype='Int64'), pd.array([0, 1, None], dtype='Int64')]
 >>> for data in containers:
 ...     result = Pddt(data, unit='s')
 ...     assert type(result) is Pddt and result.asi8.tolist() == [0, 1, -9223372036854775808]
+>>> try:
+...     Pddt(pd.Index([0, 1, None]), unit='s')
+... except TypeError:
+...     pass
+... else:
+...     raise AssertionError('float64 Index with non-NaN values accepted')
 >>> inherited_name = Pddt(pd.Series([0, 1], index=['second', 'first'], name='event'), unit='ms')
 >>> (inherited_name.name, inherited_name.asi8.tolist())
 ('event', [0, 1])

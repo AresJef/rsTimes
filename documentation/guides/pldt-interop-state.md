@@ -2,6 +2,8 @@
 
 `Pldt` reads native Polars, NumPy, and pandas timestamp columns directly (convert PyArrow `Array` or `ChunkedArray` inputs with `pl.from_arrow(...)` before constructing `Pldt`—passing a PyArrow array directly raises `TypeError`), exports to numbers, formatted strings, Python objects, NumPy, pandas, or Arrow, and supports shallow/deep copying and pickling with full validity preservation.
 
+---
+
 ## Read NumPy, Polars, and pandas inputs
 
 When constructing `Pldt` from a NumPy `datetime64` array without an explicit `unit`, units coarser than milliseconds (such as `"s"`) decode to `"ms"`, while `"ms"`, `"us"`, and `"ns"` are preserved along with any step multiplier:
@@ -78,11 +80,13 @@ print(events.isoformat().to_list())
 ['1970-01-01T00:00:00+00:00', None]
 ```
 
+---
+
 ## Export to numbers, ISO text, Python objects, and tables
 
 ### Numeric coordinates and POSIX timestamps
 
-`tomicroseconds()` floors toward the earlier microsecond and returns nullable `Int64`; `toseconds()` returns `Float64`. Both default to local wall-clock coordinates (`utc=True` exports UTC instants for aware columns). `timestamp()` returns float POSIX seconds (interpreting naive columns in the system-local timezone—localize first with an explicit `ambiguous`/`nonexistent` rule if local clocks hit a DST transition, or `timestamp()` raises `ValueError`).
+`tomicroseconds()` floors toward the earlier microsecond and returns nullable `Int64` (overflowing signed 64-bit ticks raises `OverflowError`); `toseconds()` returns `Float64`. Both default to local wall-clock coordinates (`utc=True` exports UTC instants for aware columns). `timestamp()` returns float POSIX seconds (interpreting naive columns in the system-local timezone—localize first with an explicit `ambiguous`/`nonexistent` rule if local clocks hit a DST transition, or `timestamp()` raises `ValueError`).
 
 (pldt-export-utc-coordinate)=
 ```python
@@ -147,7 +151,12 @@ print(dates.to_list())
 
 ### Format strings and ISO calendar Structs
 
-`isoformat(timespec=...)` selects output width: the default omits fractional seconds for whole seconds, prints 6 digits for nonzero whole microseconds, and prints 9 digits when a nanosecond tail is nonzero (for example, `[0, 1000, 123456789]` ns format with 0, 6, and 9 fractional digits). `strftime("%f")` prints 6 fractional digits for `"ms"`/`"us"` and 9 for `"ns"`; explicit `%.0f` through `%.9f` pick an exact width. Bare `%Y` and `%G` zero-pad to at least four digits on every platform across both native numeric paths and eager system-fallback paths (for example, `"%Y"` and `"%A %Y"` on year `1` both format `"0001"`, within years `1..9999` for system-fallback directives). `isoformat()`, `ctime()`, and native `strftime()` zero-pad negative years to four digits (`"-0001"`, and `0000-01-01` formats `%G` as `"-0001"`).
+`isoformat(timespec=...)` selects output width: the default omits fractional seconds for whole seconds, prints 6 digits for nonzero whole microseconds, and prints 9 digits when a nanosecond tail is nonzero (for example, `[0, 1000, 123456789]` ns format with 0, 6, and 9 fractional digits). `strftime("%f")` prints 6 fractional digits for `"ms"`/`"us"` and 9 for `"ns"`; explicit `%.0f` through `%.9f` pick an exact width. Bare `%Y` and `%G` zero-pad to at least four digits on every platform across both native numeric paths and eager system-fallback paths (for example, on year `1`, `"%Y"` formats `"0001"` and the year portion of `"%A %Y"` also formats `"0001"`, giving `"Monday 0001"`, within years `1..9999` for system-fallback directives). `isoformat()`, `ctime()`, and native `strftime()` zero-pad negative years to four digits (`"-0001"`, and `0000-01-01` formats `%G` as `"-0001"`).
+
+**Unpaired surrogates in `strftime` format strings**:
+- On eager `Pldt.strftime(...)` and `Series.pldt.strftime(...)`, a format string containing an unpaired surrogate such as `"\ud800"` raises `UnicodeEncodeError` directly (`__cause__ is None`) when formatting at least one non-null element; empty (`[]`) and all-null (`[None]`) columns return `[]` or `[None]` without error.
+- On `Expr.pldt.strftime(...)`, the same format string raises `ValueError` (`__cause__ is None`) immediately at expression creation regardless of row contents.
+- Always pass a valid UTF-8 format string to avoid encoding errors across both eager and lazy paths.
 
 (pldt-format-exact-fraction)=
 ```python
@@ -198,7 +207,9 @@ print(dates.to_list())
 
 ### Python objects, native Polars `Date`/`Time`, and field tables
 
-`datetime()` returns a NumPy `object` array of `Pydt` instances (microsecond precision, years `1..9999`) and `None` for `null`s; `timetz` returns Python `time` objects. For native Polars temporal outputs with full 9-digit fractional precision or wider year ranges, each property enforces its own target boundary (and aware columns with a named regional timezone also require dates within that zone's supported range):
+`datetime()` returns a NumPy `object` array (`ndarray`) of `Pydt` instances (microsecond precision, years `1..9999`) and `None` for `null`s; `timetz` returns a NumPy `object` array (`ndarray`) of Python `time` objects. Exporting years outside `1..9999` through `datetime()` raises `OverflowError`—keep the wide `Pldt` column and read `.year`, `.isoformat()`, or `.isocalendar()` instead.
+
+For native Polars temporal outputs with full 9-digit fractional precision or wider year ranges, each property enforces its own target boundary (and aware columns with a named regional timezone also require dates within that zone's supported range):
 
 - **`.date`** (`pl.Date`, signed 32-bit day count): raises `OverflowError` if a local calendar date exceeds signed 32-bit day capacity (for example, `Pldt([-(2**63)], unit="ms").date`).
 - **`.time`** (`pl.Time`, intraday nanoseconds `0..86_399_999_999_999`): preserves all 9 fractional digits across the full column range (including `Pldt([-(2**63)], unit="ms").time` and `Pldt([2**63 - 1], unit="ns", tz="Asia/Tokyo").time`).
@@ -235,11 +246,13 @@ Pydt 1970-01-01T00:00:00.000001 None
 ```
 
 (pldt-export-time-table)=
-`timedf()` and `utctimedf()` return nine-column Polars DataFrames (`tm_year` through `tm_isdst`), with all nine cells `null` at missing rows. For lazy query equivalents returning a `Struct`, see [expression timezones and output](expressions-timezones-output.md).
+`timedf()` and `utctimedf()` return nine-column Polars DataFrames (`tm_year`, `tm_mon`, `tm_mday`, `tm_hour`, `tm_min`, `tm_sec` as a whole second, `tm_wday`, `tm_yday`, `tm_isdst`), with all nine cells `null` at missing rows. For lazy query equivalents returning a `Struct`, see [expression timezones and output](expressions-timezones-output.md).
+
+---
 
 ## Export to NumPy, pandas, and Arrow without silent `NaT` collisions
 
-Because Polars stores `null` separately from physical ticks, `-(2**63)` (`i64::MIN`) is a valid timestamp in `Pldt`, whereas NumPy and NumPy-backed pandas reserve `-(2**63)` as `NaT`.
+Because Polars stores `null` separately from physical ticks, `-(2**63)` is a valid timestamp in `Pldt`, whereas NumPy and NumPy-backed pandas reserve `-(2**63)` as `NaT`.
 
 - **`to_numpy()`**: raises `OverflowError` if a valid `-(2**63)` tick is present, unless you opt in with `allow_nat_collision=True` (which merges that valid tick with `NaT`). Passing `allow_copy=False` raises `RuntimeError` when zero-copy export is not possible (for example, when nulls must be materialized as `NaT`). Aware columns export as UTC ticks because NumPy `datetime64` has no timezone metadata.
 - **`to_pandas()`**: rejects valid `-(2**63)` under NumPy-backed dtypes unless `allow_nat_collision=True`. Pass `use_pyarrow_extension_array=True` (requires pandas and PyArrow) to preserve both `-(2**63)` and independent `null` validity.
@@ -282,6 +295,8 @@ To ingest an Arrow `Array` or `ChunkedArray`, call `pl.from_arrow(...)` first an
 
 Eager `Pldt` and `Series.pldt` paths preserve column names containing embedded NUL bytes (`"\x00"`) on single-column results across queries, timezones, period operations, formatting/output, copies, factory inputs, and Arrow-backed `to_pandas(use_pyarrow_extension_array=True)` exports (multi-field outputs such as `isocalendar()` and `timedf()` keep their field-name contracts).
 
+---
+
 ## Copy, subclass, and pickle `Pldt`
 
 A default shallow `copy()` creates an independent `Pldt` (or subclass) handle while keeping references to subclass attributes. Use `copy(deep=True)` or `copy.deepcopy(...)` to deep-copy subclass attributes with a shared memo.
@@ -307,7 +322,7 @@ EventDates [5, None]
 True
 ```
 
-In rsTimes `1.2.0` (unchanged since `1.1.2`), `pickle` restores `Pldt` through `rstimes.pldt._restore_pldt`, preserving `unit`, timezone, name, valid `-(2**63)` ticks, and independent `null` validity:
+In `rsTimes 2.0.0`, standard `pickle` preserves `unit`, timezone, name, valid `-(2**63)` ticks, independent `null` validity, and subclass metadata (load only trusted pickle data):
 
 (pldt-pickle-min-tick)=
 ```python
@@ -326,7 +341,7 @@ event [-9223372036854775808, None]
 ```
 
 :::{note}
-`1.2.0` (like `1.1.2`) cannot unpickle `Pldt` files saved with `1.1.1` (whose restorer lived in the removed `rstimes._pldt_state` module). See the [migration guide](../compatibility/migration.md) to export via Arrow/Parquet in `1.1.1` and re-pickle in `1.2.0`.
+`rsTimes 2.0.0` cannot unpickle `Pldt` files saved with `1.1.1`. See the [migration guide](../compatibility/migration.md) to export legacy pickles via Arrow/Parquet in `1.1.1` and re-pickle in `2.0.0`.
 :::
 
 Eager date transformations that produce a new subclass instance call the subclass constructor on the whole column; ordinary `Series.pldt` calls return `Pldt`, while `Expr.pldt` calls return Polars `Expr` objects (see [Polars expressions](expressions.md)).

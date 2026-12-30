@@ -15,6 +15,33 @@ BASE = 'https://aresjef.github.io/rsTimes/'
 PREFIX = '/rsTimes/'
 
 
+def check_navigation(html):
+    """Check the primary reader links on the exact-version home page."""
+    from bs4 import BeautifulSoup
+
+    expected = [
+        ("Getting started", "getting-started/index.html"),
+        ("Guides", "guides/index.html"),
+        ("API reference", "api/index.html"),
+        ("Upgrade", "compatibility/migration.html"),
+        ("Troubleshooting", "troubleshooting.html"),
+        ("Compatibility", "compatibility/index.html"),
+    ]
+    page = BeautifulSoup(html, "html.parser")
+    development = ("Development", "development/index.html")
+    footer = page.select_one('footer a[href="development/index.html"]')
+    if footer is None or footer.get_text(strip=True) != development[0]:
+        raise ValueError("Missing Development footer link")
+    menus = page.select("ul.bd-navbar-elements")
+    if not menus:
+        raise ValueError("Missing primary navigation")
+    for menu in menus:
+        links = [(a.get_text(strip=True), a.get("href")) for a in menu.select(":scope > li > a")]
+        # rstimes.css hides the seventh toctree entry in the desktop header.
+        if links != expected and links != [*expected, development]:
+            raise ValueError(f"Unexpected primary navigation: {links!r}")
+
+
 def load_deeplink_contract(target):
     version = target["version"]
     path = DOC / f"_data/deeplink-{version}-contract.json"
@@ -354,6 +381,10 @@ def main():
             problems.append(f"Invalid full wheel evidence: {error}")
     upgrade = args.site / target['version'] / 'compatibility/migration.html'
     check_upgrade = runpy.run_path(str(DOC / '_tools/check_upgrade.py'))['check_upgrade']
+    try:
+        check_navigation((args.site / target["version"] / "index.html").read_text(encoding="utf-8"))
+    except ValueError as error:
+        problems.append(str(error))
     try:
         check_upgrade(upgrade.read_text(encoding='utf-8'), target['version'])
     except ValueError as error:

@@ -132,8 +132,8 @@ ValueError
 -62167219200000000000
 >>> try:
 ...     parse_str('0000-01-01')
-... except ValueError as error:
-...     print(type(error) is ValueError)
+... except OverflowError as error:
+...     print(type(error) is OverflowError)
 True
 ```
 

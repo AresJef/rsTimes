@@ -1,10 +1,13 @@
 """Installed-wheel regression tests for the Pages evidence producers."""
+import argparse
 import ast
 from collections import defaultdict
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -22,6 +25,28 @@ def tool(name):
     return runpy.run_path(str(TOOLS / (name + ".py")))
 
 
+def test_rendered_pydt_signatures(tmp_path):
+    """Exercise the combined wheel and Sphinx environments in the integration suite."""
+    from bs4 import BeautifulSoup
+
+    docs = tmp_path / "documentation"
+    shutil.copytree(TOOLS.parent, docs, ignore=shutil.ignore_patterns("_stubs", "_migration"))
+    shutil.copyfile(TOOLS.parents[1] / "requirements-docs.txt", tmp_path / "requirements-docs.txt")
+    python = [sys.executable, "-I", "-B"]
+    subprocess.run([*python, TOOLS / "extract_stubs.py", "--output", docs / "_stubs"], check=True)
+    html = tmp_path / "html"
+    subprocess.run([*python, "-m", "sphinx", "-E", "-a", "-W", "-d", tmp_path / "doctrees",
+                    "-b", "html", docs, html], check=True)
+    page = html / "api/reference/rstimes/pydt/index.html"
+    signatures = BeautifulSoup(page.read_bytes(), "html.parser").select("dt.sig")
+    source = tool("_wheel_ast")["declarations"](PACKAGE / "pydt.pyi")
+    tool("public_types")["present"](source)
+    checker = tool("check_reader_copy")
+    expected = checker["pydt_parameters"](source)
+    assert len(signatures) == 120
+    assert not list(checker["signature_problems"](signatures, expected))
+
+
 class Pipeline(unittest.TestCase):
     def test_publication_stage(self):
         check = tool("check_site")["check_publication_stage"]
@@ -37,6 +62,28 @@ class Pipeline(unittest.TestCase):
         tree = ast.parse("import datetime as _dt\nfrom datetime import datetime, date as _date")
         tool("public_types")["present"](tree)
         self.assertEqual(ast.unparse(tree), "import datetime as _dt\nfrom datetime import date as _date")
+
+    def test_extracted_positional_receivers(self):
+        with TemporaryDirectory() as work, patch.object(sys, "argv", ["extract_stubs.py", "--output", work]):
+            tool("extract_stubs")
+            root = Path(work) / "rstimes"
+            pydt = ast.parse((root / "pydt.pyi").read_bytes())
+            delta = ast.parse((root / "delta.pyi").read_bytes())
+            parser = ast.parse((root / "parser.pyi").read_bytes())
+
+        methods = {node.name: node.args for node in ast.walk(pydt) if isinstance(node, ast.FunctionDef)}
+        for method, receiver in (("is_long_year", "self"), ("frommicroseconds", "cls")):
+            self.assertFalse(methods[method].posonlyargs)
+            self.assertEqual(methods[method].args[0].arg, receiver)
+        additions = [node.args for node in ast.walk(delta) if isinstance(node, ast.FunctionDef)
+                     and node.name == "__add__"]
+        self.assertTrue(additions)
+        for args in additions:
+            self.assertEqual([arg.arg for arg in args.posonlyargs], ["self", "o"])
+        short = [node.name for node in parser.body if isinstance(node, ast.FunctionDef)
+                 and len(node.args.posonlyargs) == 9 and not node.args.args
+                 and node.args.posonlyargs[-1].arg == "dtclass"]
+        self.assertCountEqual(short, ["parse", "parse_str"])
 
     def test_extracted_overload_descriptions(self):
         wheel = tool("_wheel_ast")
@@ -75,12 +122,40 @@ class Pipeline(unittest.TestCase):
                             for source in original[key]:
                                 extractor["for_website"](source, path.stem)
                                 self.assertIn(ast.get_docstring(source), body)
-            self.assertEqual((len(sizes), sum(sizes)), (12, 31))
+            self.assertEqual((len(sizes), sum(sizes)), (12, 33))
+
+    def test_parser_overload_guards(self):
+        with TemporaryDirectory() as work, patch.object(sys, "argv", ["extract_stubs.py", "--output", work]):
+            extractor = tool("extract_stubs")
+        tree = ast.parse((PACKAGE / "parser.pyi").read_bytes())
+        for name in ("parse_str", "parse"):
+            group = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
+            for node in group:
+                extractor["for_website"](node, "parser")
+            extractor["parser_description"](group)
+            for node in group:
+                if node.args.posonlyargs:
+                    node.args.posonlyargs.pop(0)
+                    with self.assertRaisesRegex(ValueError, "Boolean options"):
+                        extractor["for_website"](node, "parser")
+                    continue
+                doc = node.body[0].value
+                for original, replacement in [("Boolean options accept", "Boolean options accept only"),
+                                              ("dtclass : ", "other : "), ("\nParseError\n", "\nOtherError\n")]:
+                    with self.subTest(name=name, branch=node.lineno, original=original):
+                        changed = doc.value.replace(original, replacement)
+                        self.assertNotEqual(changed, doc.value)
+                        with patch.object(doc, "value", changed), self.assertRaises(ValueError):
+                            extractor["parser_description"](group)
+        epoch, = [node for node in tree.body if getattr(node, "name", "") == "parse_to_epoch"]
+        epoch.body[0].value.value = ast.get_docstring(epoch).replace("Boolean options accept", "Options accept")
+        with self.assertRaisesRegex(ValueError, "Boolean options"):
+            extractor["for_website"](epoch, "parser")
 
     def test_declarations(self):
         read = tool("_wheel_ast")["declarations"]
         aliases = tool("public_types")["declarations"]
-        for module, owner, count in [("pydt", "Pydt", 1), ("pddt", "Pddt", 19)]:
+        for module, owner, count in [("pydt", "Pydt", 2), ("pddt", "Pddt", 28)]:
             tree = read(PACKAGE / (module + ".pyi"))
             names = {n.name.id for n in tree.body if isinstance(n, ast.TypeAlias)}
             self.assertEqual(len(names), count)
@@ -94,9 +169,13 @@ class Pipeline(unittest.TestCase):
             self.assertIn("=...", ast.unparse(replace))
             if module == "pydt":
                 self.assertIn("DatetimeLike", names)
-                parent = ast.parse((PACKAGE / "_core/pydt_calendar.py").read_bytes())
-                methods = {n.name for n in ast.walk(parent) if isinstance(n, ast.FunctionDef)
-                           and not n.name.startswith("_")}
+                self.assertEqual(ast.unparse(cls.bases[0]), "datetime.datetime")
+                methods = set("""
+                    day_of_month day_of_quarter days_bf_month days_bf_quarter days_bf_year
+                    days_in_quarter days_in_year is_day is_long_year is_month is_quarter
+                    is_weekday is_year isoweek isoyear leap_bt_year millisecond month_name
+                    quarter weekday_name
+                """.split())
                 self.assertEqual(len(methods), 20)
                 self.assertTrue(methods <= {n.name for n in members})
             required = ["__sub__"] if module == "pydt" else ["__add__", "__sub__", "__radd__"]
@@ -116,9 +195,47 @@ class Pipeline(unittest.TestCase):
             sections = {s["title"] for s in extractor["sections"]
                         if s["module"] == "pddt" and s["owner"] == "strftime"}
             self.assertEqual(sections, {"Examples", "Additional examples"})
+            self.assertTrue(any(s["module"] == "delta" and s["owner"] == "module"
+                                and s["title"] == "Examples" and s["line"] > 0 for s in extractor["sections"]))
             unknown = ast.parse('"""Unknown\n-------\n>>> 1"""')
             with self.assertRaises(ValueError):
                 extractor["for_website"](unknown, "unknown")
+
+    def test_stub_audit_export(self):
+        expected = dict(strict_standalone_examples=True, examples=3, missing=[],
+                        example_failures=0, failed_example_blocks=0, native_sha256="digest")
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "public-docs-audit.json"
+            destination = Path(tmp) / "stub-audit.json"
+            source.write_text(json.dumps(dict(expected, native="/host/rstimes/native.so",
+                                              package="/host/rstimes")))
+            tool("ci_profile")["export_stub_audit"](source, destination)
+            self.assertEqual(json.loads(destination.read_text()), expected)
+
+    def test_stub_audit_validation(self):
+        validate = tool("assemble_evidence")["validate_stub_audit"]
+        parser = argparse.ArgumentParser()
+        audit = dict(examples=3, missing=[], example_failures=0, failed_example_blocks=0)
+        strict = dict(audit, strict_standalone_examples=True)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stub-audit.json"
+            for blocks in (0, []):
+                with self.subTest(failed_example_blocks=blocks):
+                    path.write_text(json.dumps(dict(strict, failed_example_blocks=blocks)))
+                    validate(parser, path)
+            for invalid, message in (
+                (audit, "strict standalone mode"),
+                (dict(strict, strict_standalone_examples=False), "strict standalone mode"),
+                (dict(strict, strict_standalone_examples=1), "strict standalone mode"),
+                (dict(strict, failed_example_blocks=1), "example blocks failed"),
+                (dict(strict, failed_example_blocks=["case"]), "example blocks failed"),
+            ):
+                with self.subTest(invalid=invalid), patch("sys.stderr", new_callable=StringIO) as errors:
+                    path.write_text(json.dumps(invalid))
+                    with self.assertRaises(SystemExit) as error:
+                        validate(parser, path)
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn(message, errors.getvalue())
 
     def test_projections(self):
         profiles = set(json.loads((DATA / "profiles.json").read_text())["profiles"])
@@ -224,6 +341,396 @@ class Broken(datetime):
                 event, = audit.observations()
                 self.assertEqual((event["effect"], event["exception"]), ("raises", "RuntimeError"))
 
+    def test_native_operator_dispatch(self):
+        import pandas as pd
+        from rstimes import Delta, Pydt
+
+        start = Pydt(2024, 1, 2)
+        paths = ["rstimes.Pydt.__sub__", "rstimes.Pydt.__add__", "rstimes.Delta.__radd__"]
+        observer = tool("observe_receivers")["Observer"]
+        for kind, other, expected, winner in [
+            ("Sub", pd.Timestamp("2024-01-01"), pd.Timedelta(days=1), paths[0]),
+            ("Add", Delta(days=1), Pydt(2024, 1, 3), paths[2]),
+        ]:
+            with self.subTest(kind=kind):
+                audit = observer(paths)
+                self.assertEqual(audit.binary(start, other, kind, 1), expected)
+                winners = [e["entry"] for e in audit.observations() if e["effect"] == "operator"]
+                self.assertEqual(winners, [winner])
+
+        class Reflected(Pydt):
+            def __rsub__(self, other):
+                return "reflected"
+
+        audit = observer(paths + ["rstimes.Pydt.__rsub__"])
+        self.assertEqual(audit.binary(start, Reflected(2024, 1, 1), "Sub", 1), "reflected")
+        with self.assertRaises(TypeError):
+            audit.binary(start, object(), "Add", 2)
+        self.assertFalse(any(e["effect"] == "operator" and e["line"] == 2 for e in audit.observations()))
+
+    def test_operator_timezone_callbacks_run_once(self):
+        from datetime import datetime, timedelta, timezone, tzinfo
+        import traceback
+        from rstimes import Delta, Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        forward = "rstimes.Pydt.__sub__"
+        paths = [forward, "rstimes.Pydt.__add__", "rstimes.Delta.__radd__"]
+
+        def run(right, failure, audit):
+            calls = []
+            error = failure() if failure else None
+
+            class Local(tzinfo):
+                def utcoffset(self, when):
+                    calls.append(when.year)
+                    if error and (failure is RuntimeError or len(calls) == 1):
+                        raise error
+                    return timedelta(0)
+
+                def dst(self, when):
+                    return timedelta(0)
+
+            left = Pydt(2024, 1, 2, tzinfo=Local())
+            calls.clear()
+            try:
+                if isinstance(right, Delta):
+                    result = left + right if audit is None else audit.binary(left, right, "Add", 1)
+                    return result.day, calls
+                result = left - right if audit is None else audit.binary(left, right, "Sub", 1)
+            except (ValueError, RuntimeError) as caught:
+                self.assertIs(caught, error)
+                frames = [frame.name for frame in traceback.extract_tb(caught.__traceback__)]
+                self.assertNotIn("probe_native", frames)
+                self.assertEqual(frames.count("utcoffset"), 1)
+                return type(caught), calls
+            return result.days, calls
+
+        for cls in (Pydt, datetime):
+            right = cls(2024, 1, 1, tzinfo=timezone.utc)
+            for failure in (None, ValueError, RuntimeError):
+                with self.subTest(cls=cls, failure=failure):
+                    audit = observer(paths)
+                    expected = run(right, failure, None)
+                    self.assertEqual(expected, (failure or 1, [2024]))
+                    self.assertEqual(run(right, failure, audit), expected)
+                    self.assertEqual([e["entry"] for e in audit.observations()
+                                      if e["effect"] == "operator"], [forward])
+
+        shift = Delta(days=1)
+        audit = observer(paths)
+        self.assertEqual(run(shift, None, audit), run(shift, None, None))
+        self.assertEqual([e["entry"] for e in audit.observations()
+                          if e["effect"] == "operator"], ["rstimes.Delta.__radd__"])
+
+        audit = observer(paths)
+        with self.assertRaises(TypeError):
+            audit.binary(Pydt(2024, 1, 2), datetime(2024, 1, 1, tzinfo=timezone.utc), "Sub", 1)
+        self.assertEqual([e["entry"] for e in audit.observations() if e["effect"] == "operator"], [forward])
+
+    def test_relative_calendar_operator_ownership(self):
+        import operator
+        from dateutil.relativedelta import relativedelta
+        from rstimes import Delta, Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        inventory = [row["path"] for row in json.loads((DATA / "public-api.json").read_text())["entries"]]
+        start = Pydt(2024, 1, 31)
+        month = relativedelta(months=1)
+        day = Delta(days=1)
+        for left, kind, right, expected in [
+            (start, "Add", month, ["rstimes.Pydt.__add__"]),
+            (start, "Sub", month, ["rstimes.Pydt.__sub__"]),
+            (month, "Add", start, []),
+            (month, "Sub", start, []),
+            (day, "Add", month, ["rstimes.Delta.__add__"]),
+            (day, "Sub", month, ["rstimes.Delta.__sub__"]),
+            (month, "Add", day, ["rstimes.Delta.__radd__"]),
+            (month, "Sub", day, ["rstimes.Delta.__rsub__"]),
+        ]:
+            with self.subTest(left=type(left), kind=kind, right=type(right)):
+                audit = observer(inventory)
+                execute = operator.add if kind == "Add" else operator.sub
+                if left is month and right is start and kind == "Sub":
+                    with self.assertRaises(TypeError):
+                        execute(left, right)
+                    with self.assertRaises(TypeError):
+                        audit.binary(left, right, kind, 1)
+                else:
+                    direct = execute(left, right)
+                    actual = audit.binary(left, right, kind, 1)
+                    self.assertIs(type(actual), type(direct))
+                    self.assertEqual(actual, direct)
+                self.assertEqual([e["entry"] for e in audit.observations()
+                                  if e["effect"] == "operator"], expected)
+
+    def test_variadic_operator_operands(self):
+        from datetime import timedelta
+        from rstimes import Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        forward, reverse = "rstimes.Pydt.__sub__", "rstimes.Pydt.__rsub__"
+        left = Pydt(2024, 1, 1)
+        calls = []
+
+        def respond(receiver, other):
+            calls.append((receiver, other))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        def bound(self, *args):
+            return respond(self, *args)
+
+        def with_option(self, *args, flag=True):
+            return respond(self, *args)
+
+        def variadic(*args, flag=True, **kwargs):
+            return respond(*args)
+
+        for method in (bound, with_option, variadic):
+            class Reflected(Pydt):
+                __rsub__ = method
+
+            right = Reflected(2024, 1, 2)
+            for outcome in (42, NotImplemented, ValueError()):
+                with self.subTest(method=method.__name__, outcome=outcome):
+                    calls.clear()
+                    audit = observer([forward, reverse])
+                    if isinstance(outcome, Exception):
+                        with self.assertRaises(ValueError) as raised:
+                            audit.binary(left, right, "Sub", 1)
+                        self.assertIs(raised.exception, outcome)
+                    else:
+                        result = audit.binary(left, right, "Sub", 1)
+                        self.assertEqual(result, timedelta(days=-1) if outcome is NotImplemented else 42)
+                    self.assertEqual(calls, [(right, left)])
+                    winner = forward if outcome is NotImplemented else reverse
+                    self.assertEqual([e["entry"] for e in audit.observations()
+                                      if e["effect"] == "operator"], [winner])
+
+    def test_decorated_reflected_operator(self):
+        from datetime import timedelta
+        from functools import wraps
+        from rstimes import Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        forward, reverse = "rstimes.Pydt.__sub__", "rstimes.Pydt.__rsub__"
+        calls = []
+
+        def traced(fn):
+            @wraps(fn)
+            def wrapper(*args, **kwargs):
+                calls.append(args[0])
+                return fn(*args, **kwargs)
+            return wrapper
+
+        class Reflected(Pydt):
+            @traced
+            def __rsub__(self, other):
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+
+        left, right = Pydt(2024, 1, 1), Reflected(2024, 1, 2)
+        for outcome, winner in [(42, reverse), (NotImplemented, forward), (ValueError(), reverse)]:
+            with self.subTest(outcome=outcome):
+                calls.clear()
+                audit = observer([forward, reverse])
+                if isinstance(outcome, Exception):
+                    with self.assertRaises(ValueError) as raised:
+                        audit.binary(left, right, "Sub", 1)
+                    self.assertIs(raised.exception, outcome)
+                else:
+                    result = audit.binary(left, right, "Sub", 1)
+                    self.assertEqual(result, timedelta(days=-1) if outcome is NotImplemented else 42)
+                self.assertEqual(calls, [right])
+                self.assertEqual([e["entry"] for e in audit.observations()
+                                  if e["effect"] == "operator"], [winner])
+
+        class Opaque(Pydt):
+            __rsub__ = staticmethod(lambda other: 17)
+
+        audit = observer([forward, reverse])
+        self.assertEqual(audit.binary(left, Opaque(2024, 1, 2), "Sub", 1), 17)
+        self.assertFalse(any(e["effect"] == "operator" and e["entry"] == forward
+                             for e in audit.observations()))
+
+    def test_native_operator_foreign_operands(self):
+        from datetime import timedelta
+        import operator
+        import numpy as np
+        import pandas as pd
+        from rstimes import Delta, Pydt
+
+        class Right:
+            __radd__ = staticmethod(lambda other: 42)
+
+            @staticmethod
+            def __rsub__(other):
+                raise ValueError("reflected failure")
+
+        class CustomDelta(Delta):
+            __radd__ = staticmethod(lambda other: 42)
+
+        class CustomDuration(timedelta):
+            __add__ = staticmethod(lambda other: 42)
+
+        day = Pydt(2024, 1, 2)
+        change = Delta(days=1)
+        duration = pd.Timedelta(days=1)
+        dates = np.array([np.datetime64("2024-01-01", "D")])
+        inventory = [row["path"] for row in json.loads((DATA / "public-api.json").read_text())["entries"]]
+        observer = tool("observe_receivers")["Observer"]
+        for left, kind, right, expected in [
+            (day, "Add", pd.offsets.MonthEnd(), []),
+            (day, "Sub", pd.DateOffset(days=1), []),
+            (day, "Add", pd.NaT, []),
+            (day, "Add", dates, []),
+            (change, "Add", dates, []),
+            (day, "Add", Right(), []),
+            (day, "Sub", Right(), []),
+            (day, "Add", CustomDelta(), []),
+            (duration, "Add", change, ["rstimes.Delta.__radd__"]),
+            (duration, "Sub", change, ["rstimes.Delta.__rsub__"]),
+            (duration, "Add", day, []),
+            (CustomDuration(days=1), "Add", change, []),
+            (day, "Sub", pd.NaT, ["rstimes.Pydt.__sub__"]),
+            (change, "Sub", pd.NaT, ["rstimes.Delta.__sub__"]),
+        ]:
+            with self.subTest(left=type(left), kind=kind, right=type(right)):
+                audit = observer(inventory)
+                execute = operator.add if kind == "Add" else operator.sub
+                try:
+                    direct = execute(left, right)
+                except (TypeError, ValueError) as error:
+                    with self.assertRaises(type(error)):
+                        audit.binary(left, right, kind, 1)
+                else:
+                    result = audit.binary(left, right, kind, 1)
+                    self.assertIs(type(result), type(direct))
+                    if direct is pd.NaT:
+                        self.assertIs(result, direct)
+                    else:
+                        self.assertEqual(result, direct)
+                self.assertEqual([e["entry"] for e in audit.observations()
+                                  if e["effect"] == "operator"], expected)
+
+    def test_delta_has_no_scaling_slots(self):
+        import numpy as np
+        from rstimes import Delta
+
+        observer = tool("observe_receivers")
+        change = Delta(days=1)
+        for kind in ("Mul", "TrueDiv", "FloorDiv"):
+            name, execute = observer["OPERATORS"][kind]
+            paths = ["rstimes.Delta." + name, "rstimes.Delta.__r" + name[2:]]
+            for operand in (2, True, 1.5, np.array([2]), object()):
+                for left, right in ((change, operand), (operand, change)):
+                    with self.subTest(kind=kind, left=type(left), right=type(right)):
+                        audit = observer["Observer"](paths)
+                        with self.assertRaises(TypeError):
+                            execute(left, right)
+                        with self.assertRaises(TypeError):
+                            audit.binary(left, right, kind, 1)
+                        self.assertFalse(any(e["effect"] == "operator" for e in audit.observations()))
+
+    def test_true_division_in_visible_code(self):
+        observer = tool("observe_receivers")
+        for expression, method in [("dates / 2", "__truediv__"), ("2 / dates", "__rtruediv__")]:
+            with self.subTest(expression=expression):
+                path = "rstimes.Pldt." + method
+                source = "from rstimes import Pldt\ndates = Pldt([1], unit='us')\n" + expression
+                trace = observer["visible"](source, observer["Observer"]([path]), "division", "TypeError")
+                self.assertEqual(trace["exception"], "TypeError")
+                self.assertEqual([e["entry"] for e in trace["uses"] if e["effect"] == "operator"], [path])
+
+    def test_numpy_delta_operator_results(self):
+        from datetime import date, datetime
+
+        import numpy as np
+        from rstimes import Delta
+
+        day = np.datetime64("2024-01-01", "D")
+        shift = Delta(days=1)
+        observer = tool("observe_receivers")["Observer"]
+        paths = ["rstimes.Delta.__radd__", "rstimes.Delta.__add__", "rstimes.Delta.__rsub__"]
+        for left, right, kind, expected, winner in [
+            (day, shift, "Add", date(2024, 1, 2), paths[0]),
+            (shift, day, "Add", datetime(2024, 1, 2), paths[1]),
+            (np.datetime64(0, "D"), shift, "Sub", date(1969, 12, 31), paths[2]),
+        ]:
+            with self.subTest(winner=winner):
+                audit = observer(paths)
+                result = audit.binary(left, right, kind, 1)
+                self.assertIs(type(result), type(expected))
+                self.assertEqual(result, expected)
+                self.assertEqual([event["entry"] for event in audit.observations()
+                                  if event["effect"] == "operator"], [winner])
+
+    def test_operator_probe_preserves_dispatch(self):
+        import numpy as np
+        import pandas as pd
+        from rstimes import Delta, Pydt
+
+        observer = tool("observe_receivers")["Observer"]
+        start = Pydt(2024, 1, 1)
+        stamp = pd.Timestamp("2024-01-02")
+        audit = observer(["rstimes.Pydt.__rsub__"])
+        result = audit.binary(stamp, start, "Sub", 1)
+        self.assertIs(type(result), pd.Timedelta)
+        self.assertEqual(result, stamp - start)
+        self.assertFalse(any(event["effect"] == "operator" for event in audit.observations()))
+
+        path = "rstimes.Delta.__add__"
+        audit = observer([path])
+        with self.assertRaises(ValueError):
+            audit.binary(Delta(), np.datetime64("NaT", "D"), "Add", 1)
+        self.assertEqual([event["entry"] for event in audit.observations()
+                          if event["effect"] == "operator"], [path])
+
+        calls = []
+        original = OverflowError()
+
+        class Reflected(Pydt):
+            def __rsub__(self, other):
+                calls.append(other)
+                raise original
+
+        audit = observer(["rstimes.Pydt.__sub__", "rstimes.Pydt.__rsub__"])
+        with self.assertRaises(OverflowError) as raised:
+            audit.binary(start, Reflected(2024, 1, 2), "Sub", 1)
+        self.assertIs(raised.exception, original)
+        self.assertEqual(calls, [start])
+        self.assertEqual([event["entry"] for event in audit.observations()
+                          if event["effect"] == "operator"], ["rstimes.Pydt.__rsub__"])
+
+    def test_link_slots_distinguish_two_urls_in_one_declaration(self):
+        links = tool("deeplinks")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root / "example.pyi"
+            base = "https://aresjef.github.io/rsTimes/2.0.0/example.html#"
+            file.write_text(f'def example():\n    """{base}one\n    {base}two"""\n')
+            identity = dict(product_version="2.0.0", wheel_sha256="fixture", native={},
+                            payload={file.name: hashlib.sha256(file.read_bytes()).hexdigest()})
+            manifest = links["scan"](root, identity)
+            first, second = manifest["occurrences"]
+            self.assertEqual((first["slot"], second["slot"]), (1, 2))
+            rules = [dict(target=row["url"], locations=[row], receivers=[["example", "module"]])
+                     for row in (first, second)]
+            contract = dict(links=rules, baseline_occurrences=2)
+            page = tool("check_site")["Document"]()
+            page.feed('<p id="one"></p><p id="two"></p>')
+            documents = {"2.0.0/example.html": page}
+            cases = {key: dict(example_link="example.html#" + key, observations=[
+                dict(entry="example", receiver="module", phase="visible", effect="called")
+            ]) for key in ("one", "two")}
+            links["validate"](manifest, identity, contract, documents, cases)
+            swapped = [dict(first, url=second["url"]), dict(second, url=first["url"])]
+            with self.assertRaisesRegex(ValueError, "Declaration mismatch"):
+                links["validate"](dict(manifest, occurrences=swapped), identity, contract, documents, cases)
+
     def test_links(self):
         links = tool("deeplinks")
         target = json.loads((TOOLS.parent / "target.json").read_text())
@@ -233,11 +740,11 @@ class Broken(datetime):
         with self.assertRaisesRegex(ValueError, "Missing deep link contract for 0.0.0"):
             load_contract({"version": "0.0.0"})
         rules = contract["links"]
-        self.assertEqual(len({r["source"] for r in rules}), 54)
+        self.assertEqual(len({r["source"] for r in rules}), 56)
         self.assertEqual(len({r["target"] for r in rules}), 56)
         self.assertEqual(len(contract["page_only"]), 2)
         self.assertTrue(all(r["locations"] for r in rules))
-        self.assertEqual(sum(len(r["locations"]) for r in rules), 174)
+        self.assertEqual(sum(len(r["locations"]) for r in rules), 109)
         documents, cases, targets = {}, {}, {}
         document = tool("check_site")["Document"]
         for rule in [*rules, *contract["page_only"]]:
@@ -259,7 +766,7 @@ class Broken(datetime):
                         native={k: v for k, v in payload.items() if k.endswith((".so", ".pyd"))})
 
         baseline = links["scan"](PACKAGE, identity(PACKAGE))
-        self.assertEqual(len(baseline["occurrences"]), 174)
+        self.assertEqual(len(baseline["occurrences"]), 109)
         self.assertCountEqual(baseline["occurrences"], [row for rule in rules for row in rule["locations"]])
         for rule in [*rules, *contract["page_only"]]:
             self.assertTrue(rule["target"].startswith(f"https://aresjef.github.io/rsTimes/{target['version']}/"))
@@ -322,10 +829,6 @@ class Broken(datetime):
         pair = [r for r in rows if r["file"] == "pldt.pyi" and r["declaration"] in
                 {"_SeriesNamespace.fromisoformat", "_ExprNamespace.fromisoformat"}]
         swap("pldt.pyi", *pair)
-        shared = next(r for r in rows if r["slot"] > 1)
-        sibling = next(r for r in rows if r["file"] == shared["file"]
-                       and r["declaration"] == shared["declaration"] and r["slot"] == 1)
-        swap(shared["file"], sibling, shared)
         for name in ("parse_str", "parse"):
             pair = [r for r in rows if r["file"] == "parser.pyi" and r["declaration"] == name]
             swap("parser.pyi", *pair)
@@ -432,6 +935,12 @@ expr = pl.col("raw").pldt.parse(unit="us", strict=True)
             self.assertEqual(trace["exception"], "ComputeError")
             self.assertIn(stage, {event["effect"] for event in trace["uses"]})
             receiver["require_expression"](entry, trace["uses"], "ComputeError")
+
+        planning = source.replace('["2024-02-30"]', '[True]') + "frame.lazy().select(expr).collect_schema()"
+        trace = observer["visible"](planning, observer["Observer"]([entry]), "case", "ComputeError")
+        self.assertEqual(trace["exception"], "ComputeError")
+        self.assertIn("collect_schema-raises", {event["effect"] for event in trace["uses"]})
+        receiver["require_expression"](entry, trace["uses"], "ComputeError")
 
         case = receiver["registrations"]()[receiver["RECIPE"]]
         groups = tool("fixtures")["groups"](DATA.parent, case["page"], tool("check_coverage")["CONTRACT"])

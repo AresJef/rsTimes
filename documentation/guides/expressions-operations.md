@@ -1,10 +1,16 @@
 # Shift, round, diff, and query in Polars expressions
 
-Date transformations, boundary snaps, rounding, and unit conversions on `Expr.pldt` preserve the column's timezone and `null` positions and run inside eager `select`, lazy `collect`, and streaming plans.
+Date transformations, boundary snaps, rounding, and unit conversions on `Expr.pldt` preserve the column's timezone and `null` positions and run inside eager `select()`, lazy `collect()`, and streaming plans. Invalid static arguments (including `bool` in numeric slots) raise Python `TypeError` or `ValueError` at expression creation; unsupported input column dtypes raise `polars.exceptions.ComputeError` during `collect_schema()` planning; row-level range or precision failures raise `polars.exceptions.ComputeError` (prefixed with `Expr.pldt.<method>:` without parentheses) during `select()` or `collect()`.
+
+---
 
 ## Move by calendar period or replace fields
 
-Calendar date selectors (`to_next_month`, `to_datetime`, `to_date`) clamp legal day numbers (`1..31`) to the target month's length (invalid day numbers such as `day=32` raise `ValueError`) while keeping the existing storage unit. Use `to_time` only for clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`)—passing date keywords like `month` or `day` to `to_time` raises `TypeError` at expression creation. Note that passing `microsecond` to `to_datetime` or `to_time` clears any previous nanosecond tail unless `nanosecond` is also supplied, whereas editing other fields keeps the existing sub-second precision:
+Calendar date selectors (`to_next_month`, `to_datetime`, `to_date`, `to_year`, `to_quarter`, `to_month`, `to_weekday`, `to_day`, and the `to_curr_*` / `to_prev_*` / `to_next_*` variants for `year`, `quarter`, `month`, and `weekday`—there are no `*_day` variants; use `to_yesterday` / `to_tomorrow` for adjacent days) clamp legal day numbers (`1..31`) to the target month's length (invalid day numbers such as `day=32` raise `ValueError`) while keeping the existing locked storage unit. Use `to_time` only for clock fields (`hour`, `minute`, `second`, `microsecond`, `nanosecond`)—passing date keywords like `month` or `day` to `to_time` raises `TypeError` at expression creation. Note that passing `microsecond` to `to_datetime` or `to_time` clears any previous nanosecond tail unless `nanosecond` is also supplied, whereas editing other fields keeps the existing sub-second precision.
+
+**Regional timezone range and input-dtype rules for shortcut moves (`to_monday`–`to_sunday`, `to_yesterday`, `to_tomorrow`, `normalize`)**:
+- **Schema planning (`collect_schema()`)**: `to_monday`–`to_sunday`, `to_yesterday`, and `to_tomorrow` accept `Datetime` or `Date` columns directly (`Date` plans to `Datetime("ms")`), whereas `normalize()` accepts only `Datetime` (`Date` columns require calling `.pldt.fromdate()` first). All 10 shortcut moves reject untyped `Null` columns (`pl.Null`) and other non-temporal columns (such as `Boolean`, `Int64`, or `String`) with `polars.exceptions.ComputeError` during planning: cast `Null` columns with `.cast(pl.Datetime("us"))` (or convert through `.pldt.parse(...)` / `.pldt.fromdate()`, which default to `Datetime("ms")` when `unit` is omitted), convert `String` columns with `.pldt.parse(unit="us")` (or another explicit `unit`), convert bare integer ticks counted in the target unit with `.pldt.parse(unit=...)` (or use `.pldt.fromseconds(unit=...)` / `.pldt.frommicroseconds(unit=...)` when integers represent epoch seconds or epoch microseconds), and map `Boolean` values explicitly to dates or timestamps first (neither `parse()` nor `fromdate()` accepts `Boolean`).
+- **Query evaluation (`select()` / `collect()`)**: on columns with a named regional timezone, any timestamp outside that timezone's supported date range raises `polars.exceptions.ComputeError` prefixed with `Expr.pldt.<method>:`. Naive, UTC, and fixed-offset columns retain the full selected unit range.
 
 (expr-fit-date-in-next-month)=
 ```python
@@ -44,7 +50,7 @@ print(frame.select(edited.pldt.strftime('%Y-%m-%d %H:%M'))['event'].to_list()[0]
 2024-02-29 09:30
 ```
 
-Use `.pldt.replace(...)` for strict field replacement without month-end clamping. Companion columns align positionally, scalars broadcast within the current group, and `None` leaves a field unchanged:
+Use `.pldt.replace(...)` for strict field replacement without month-end clamping. Companion columns align positionally, scalars broadcast within the current group, and `None` leaves a date or clock field unchanged (whereas passing explicit `tzinfo=None` drops the timezone—converting an aware column to naive while keeping local wall clocks—and omitting `tzinfo` keeps the existing timezone):
 
 (expr-replace-field-by-column)=
 ```python
@@ -65,9 +71,11 @@ print(frame.select(expr)["event"].to_list())
 [datetime.datetime(1970, 1, 2, 0, 0), datetime.datetime(1970, 1, 3, 0, 0), None]
 ```
 
+---
+
 ## Apply concrete `Delta` shifts and convert units
 
-`add_delta` and `sub_delta` capture concrete `Delta` rules at expression creation (Object columns or dynamic Python arithmetic overrides are not accepted in expressions). Relative amounts combine before checking that the result fits the column's existing `unit`.
+`add_delta`, `sub_delta`, `add`, and `sub` capture concrete `Delta` rules at expression creation (Object columns or dynamic Python arithmetic overrides are not accepted in expressions) and move **local wall-clock fields** across DST transitions (whereas adding a Polars `Duration` moves elapsed UTC instant time). Relative amounts combine before checking that the result fits the column's locked `unit`; finer-than-unit results or signed 64-bit overflow raise `ComputeError` at evaluation.
 
 (expr-apply-concrete-delta)=
 ```python
@@ -131,9 +139,11 @@ print(frame.lazy().select(converted).collect()["event"].to_physical().to_list())
 [-2, None]
 ```
 
+---
+
 ## Find period boundaries and round to a fixed grid
 
-`to_first_of`/`to_last_of` keep the clock on the chosen calendar day; `to_start_of`/`to_end_of` jump to the first or last representable tick of the period in the column's `unit`. The matching `is_*` predicates return `Boolean` with `False` at `null` rows.
+`to_first_of` / `to_last_of` (`"Y"`, `"Q"`, `"M"`, `"W"`) keep the clock on the chosen calendar day; `to_start_of` / `to_end_of` (`"Y"`, `"Q"`, `"M"`, `"W"`, `"D"`, `"h"`, `"m"`, `"s"`, `"ms"`, `"us"`) jump to the first or last representable tick of the period in the column's locked `unit`. The matching `is_*` predicates return `Boolean` with `False` at `null` rows.
 
 (expr-find-exact-month-end)=
 ```python
@@ -188,9 +198,9 @@ print(checks['first'][0], checks['start'][0])
 True False
 ```
 
-### Round, ceil, floor, fsp, and snap
+### Round, ceil, floor, `fsp`, and `snap`
 
-`round` breaks ties to the nearest even bucket; `ceil` and `floor` move in the requested direction; `fsp` truncates fractional seconds; `snap` picks the nearest natural period start (breaking ties to the later instant). All retain the existing storage `unit`.
+`round` breaks ties to the nearest even bucket; `ceil` and `floor` move in the requested direction; `fsp` truncates fractional seconds; `snap` picks the nearest natural period start (breaking ties to the later instant). All retain the existing locked storage `unit`.
 
 (expr-round-signed-ticks)=
 ```python
@@ -261,9 +271,19 @@ print(dates.dt.strftime("%Y-%m-%dT%H:%M:%S").to_list())
 ['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]
 ```
 
+---
+
 ## Query calendar fields, count crossings, and read ISO Structs
 
-Boolean match expressions (`is_month`, `is_day`, etc.) return `False` for `null` dates and reject `null` target values. Integer calendar properties (`year`, `month`, `weekday`, etc.) and integer calendar methods such as `isoweekday()` return nullable `Int64`—always call `isoweekday()` with parentheses (`pl.col("event").pldt.isoweekday()`), because passing the unbound method without parentheses raises `TypeError`.
+Check whether a member on `Expr.pldt` is a **property** or a **method**—passing an unbound method without `()` to `select()` raises `TypeError`:
+
+| Category | Members | Output Polars dtype |
+| --- | --- | --- |
+| **Properties** (no `()`) | `year`, `quarter`, `month`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond`, `nanosecond`, `weekday` (Monday=`0`), `day_of_year`, `days_in_month`, `is_leap_year`, `date`, `time`, `values_naive` | `Int64`, `Boolean`, `Date`, `Time`, or naive `Datetime` (`null` propagates on numeric/temporal properties; `is_leap_year` returns `False` at `null` rows). |
+| **Integer methods** (call with `()`) | `isoyear()`, `isoweek()`, `isoweekday()` (Monday=`1`), `day_of_month()`, `day_of_quarter()`, `days_in_quarter()`, `days_in_year()`, `days_bf_month()`, `days_bf_quarter()`, `days_bf_year()`, `leap_bt_year(...)`, `utcoffset_seconds()` | Nullable `Int64` (always call with `()`, e.g., `pl.col("event").pldt.isoweekday()`). |
+| **Boolean methods** (call with `()`) | `is_long_year()`, `is_year(...)`, `is_quarter(...)`, `is_month(...)`, `is_day(...)`, `is_weekday(...)`, `is_first_of(...)`, `is_last_of(...)`, `is_start_of(...)`, `is_end_of(...)`, `is_dst()`, `is_past()`, `is_future()` | `Boolean` with `False` at `null` rows. Note that `is_long_year()` is a **method**, unlike the `is_leap_year` property. |
+
+Boolean match expressions (`is_month`, `is_day`, etc.) return `False` for `null` dates and reject `null` target values.
 
 (expr-match-month-column)=
 ```python
@@ -310,7 +330,7 @@ print(frame.select(expr)["months"].to_list())
 
 ### ISO calendar Struct (`Int64` / `UInt32`)
 
-`isocalendar()` returns a Polars `Struct` expression where the `year` field uses `Int64` and can be negative, and the `week` and `day` fields use `UInt32`. A missing date gives an outer `null` Struct. A date outside the range supported for its named timezone raises `polars.exceptions.ComputeError` when `select` or `collect` evaluates that row.
+`isocalendar()` returns a Polars `Struct` expression where the `year` field uses `Int64` and can be negative, and the `week` and `day` fields use `UInt32`. A missing date gives an outer `null` Struct. A date outside the range supported for its named timezone raises `polars.exceptions.ComputeError` when `select()` or `collect()` evaluates that row.
 
 (expr-iso-field-structure)=
 ```python

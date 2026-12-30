@@ -69,7 +69,7 @@ ValueError
 >>> for operation in (lambda: wide.datetime(), lambda: wide.date):
 ...     try:
 ...         operation()
-...     except ValueError:
+...     except OverflowError:
 ...         continue
 ...     raise AssertionError('Python object exceeded year capacity')
 ```

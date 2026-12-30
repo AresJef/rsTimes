@@ -1,6 +1,10 @@
 # Build and run Polars date expressions
 
-Import `rstimes.pldt` (after installing `"rsTimes[polars]"`) to register the `.pldt` namespace on Polars expressions (`pl.Expr`). Each `.pldt` call builds an ordinary Polars `Expr` backed by a native Rust plugin that executes on typed buffers without touching Python objects during worker execution.
+Import `rstimes.pldt` (after installing `"rsTimes[polars]"`) to register the `.pldt` namespace on Polars expressions (`pl.Expr`). Each `.pldt` call builds an ordinary Polars `Expr` backed by a native Rust plugin that freezes configuration at creation and executes on typed buffers with zero Python interaction on worker threads.
+
+Use `Expr.pldt` inside Polars `DataFrame` / `LazyFrame` queries (`select`, `with_columns`, `group_by`, `.over(...)`); use eager [`Pldt` or `Series.pldt`](pldt.md) when you already hold a single `Series` and want direct Python exceptions (`ParseError`, `ValueError`, `TypeError`, `OverflowError`) or Python object / metadata exports (`datetime()`, `timetz`, `tzinfo`, `tz_available`, `is_utc()`, `is_local()`).
+
+---
 
 ## Parse a text column in a lazy query
 
@@ -65,17 +69,20 @@ print(frame.lazy().select(expr).collect()["event"].to_physical().to_list())
 [0, None]
 ```
 
+---
+
 ## Understand the three validation stages
 
 Because Polars separates expression creation, schema planning, and query evaluation, errors surface at three distinct stages:
 
-1. **Expression creation (Python)**: invalid static options—such as an unknown `unit`, an invalid `ambiguous`/`nonexistent` policy, or bad `Configs`/`Delta` values—raise Python `TypeError`, `ValueError`, or `OverflowError` immediately.
-2. **Schema planning (`collect_schema()`)**: unsupported input column dtypes or missing required `unit` arguments raise `polars.exceptions.ComputeError`—for example, `parse()` on `String` input, `combine()` with `Time`, `Datetime("ns")`, `String`, or float clocks without `unit`, or `fromseconds()`/`fromtimestamp()`/`utcfromtimestamp()` on a floating-point column when `unit` is omitted.
-3. **Query evaluation (`select()` / `collect()`)**: row-level failures raise `polars.exceptions.ComputeError` with the failing position inside the current batch. This includes:
-   - malformed text or non-integer floats (such as `1.5`) in `parse()`;
-   - text or floating-point values (such as `1.5`) in the integer-only factories (`fromordinal`, `fromisocalendar`, `fromdayofyear`, `frommicroseconds`), which pass schema planning and fail at evaluation;
-   - floating-point values in `fromseconds()`, `fromtimestamp()`, or `utcfromtimestamp()` that cannot be represented exactly in the chosen `unit` (for example, `1.0001` with `unit="ms"`, whereas `1.5` with `unit="us"` succeeds and yields `1500000` ticks), or `String` values passed to those seconds factories (which pass schema planning and fail at evaluation);
-   - inexact unit precision, timezone gaps/ambiguities, or signed 64-bit overflow.
+1. **Expression creation (Python)**: invalid static options—such as an unknown `unit`, a `bool` in a numeric parameter, an invalid `ambiguous`/`nonexistent` policy, invalid `Configs`/`Delta` values, invalid or conflicting `strptime` format directives (for example, `"%G"` without `"%V"` or `"%G"` combined with `"%j"`), or unpaired surrogates in `strftime("\ud800")`—raise ordinary Python `TypeError`, `ValueError`, or `OverflowError` immediately, before any rows are read.
+2. **Schema planning (`collect_schema()`)**: unsupported input column dtypes (such as `Boolean` on numeric factories or non-`Datetime` columns on `Datetime`-only transforms), invalid timezone state transitions (`tz_convert` on naive or `tz_localize(zone)` on already-aware columns), or missing required `unit` arguments raise `polars.exceptions.ComputeError` prefixed with `Expr.pldt.<method>:` (without parentheses)—for example, `parse()` on `String` input without `unit`, `combine()` with `Time`, `Datetime("ns")`, `String`, or float clocks without `unit`, or `fromseconds()`/`fromtimestamp()`/`utcfromtimestamp()` on a floating-point column when `unit` is omitted.
+3. **Query evaluation (`select()` / `collect()`)**: row-level failures raise `polars.exceptions.ComputeError` prefixed with `Expr.pldt.<method>:` and report the **batch-local item position** inside the evaluated chunk (which may differ from the original source row number after filtering or chunking). Because Polars wraps plugin execution errors in `ComputeError`, **`except ParseError:` will not catch malformed date text inside `Expr.pldt`**—catch `polars.exceptions.ComputeError` (or `polars.exceptions.PolarsError`) instead. Execution failures include:
+   - malformed text in `parse()`, `fromisoformat()`, or `strptime()`;
+   - non-`NaN` floating-point ticks (such as `1.0`, `1.5`, or `±inf`) in `parse()`—in `parse()`, `float("nan")` becomes `null` while any non-`NaN` float raises `ComputeError` (use `fromseconds(unit=...)` for floating-point seconds);
+   - `String` values passed to `fromseconds()`, `fromtimestamp()`, or `utcfromtimestamp()`, or floating-point seconds that cannot fit the chosen `unit` without loss (for example, `1.0001` with `unit="ms"`, whereas `1.5` with `unit="us"` succeeds and yields `1500000` ticks);
+   - `String` or non-`NaN` floating-point values (such as `1.0` or `1.5`) in the integer-only factories (`fromordinal`, `fromisocalendar`, `fromdayofyear`, `frommicroseconds`), which pass schema planning and fail at evaluation with `ComputeError` (whereas `float("nan")` in a floating-point column evaluates to `null`);
+   - inexact unit precision, timezone gaps/ambiguities, regional timezone range limits, or signed 64-bit overflow.
 
 (expr-report-invalid-row)=
 ```python
@@ -96,21 +103,25 @@ except pl.exceptions.PolarsError as error:
 ComputeError
 ```
 
-Set `strict=True` to reject out-of-range calendar fields (default parsing fits recognized fields to valid bounds).
+Set `strict=True` to reject out-of-range calendar fields (default parsing fits recognized fields to valid bounds). Inspect schemas with `frame.lazy().select(expr).collect_schema()` before running `collect()` to catch dtype or missing-`unit` issues early.
+
+---
 
 ## Choose a factory by input column role
 
 (expr-factory-input-roles)=
-| Factory | Input role |
+| Factory | Input role & unit rules |
 | --- | --- |
-| `fromseconds`, `frommicroseconds` | Wall-clock epoch coordinates with optional target `tz` (supply `unit` for floating-point seconds in `fromseconds`; `frommicroseconds` requires integers). |
-| `fromtimestamp`, `utcfromtimestamp` | POSIX seconds as instants (supply `unit` for floating-point seconds; exact fractional seconds such as `1.5` at `unit="us"` succeed). |
-| `fromdate`, `fromdatetime` | Native Polars `Date` or `Datetime` columns. |
-| `fromordinal`, `fromisocalendar`, `fromdayofyear` | Integer calendar coordinates (default `unit="us"`). |
-| `fromisoformat`, `strptime` | Strict ISO text (requires explicit `unit`) or custom format text. |
+| `parse` | General text, native `Date`/`Datetime`, or bare integer ticks (`float("nan")` → `null`; non-`NaN` floats such as `1.0` fail at execution with `ComputeError`). Requires explicit `unit` for `String` columns and explicit `tz` for aware text. |
+| `fromseconds`, `frommicroseconds` | Wall-clock epoch coordinates with optional target `tz`. `fromseconds` accepts integers and floats (supply `unit` for float columns; `String` fails at execution); `frommicroseconds` requires whole integers (`float("nan")` evaluates to `null`, while non-`NaN` floats like `1.0` fail at execution). |
+| `fromtimestamp`, `utcfromtimestamp` | POSIX seconds as instants (supply `unit` for float columns; exact fractional seconds such as `1.5` at `unit="us"` succeed; `String` fails at execution). |
+| `fromdate` | Native Polars `Date` or `Datetime` columns, or an untyped all-null `pl.Null` column (midnight on the calendar date; drops any source timezone; `Date` and `pl.Null` default to `Datetime("ms")` when `unit` is omitted). |
+| `fromdatetime` | Native Polars `Datetime` columns, or an untyped all-null `pl.Null` column (defaulting to `Datetime("ms")` when `unit` is omitted); passing an explicit `Date` column fails `collect_schema()` with `ComputeError`. Omitting `tz` preserves source instants; `fromdatetime(tz=...)` reinterprets source wall clocks in `tz`. |
+| `fromordinal`, `fromisocalendar`, `fromdayofyear` | Integer calendar coordinates (default `unit="us"`; `float("nan")` evaluates to `null`, while non-`NaN` floats and strings fail at execution). |
+| `fromisoformat`, `strptime` | Strict ISO text (requires explicit `unit` for `String` columns, while an untyped `Null` column defaults to `Datetime("ms")` when `unit` is omitted) or custom format text (`strptime` compiles the format at creation and requires explicit `unit` for `%f`). |
 | `combine` | Calendar date column combined with a clock literal or column. |
 
-Eager-only factories (`fromdatetime64`, `date_range`, `now`, `today`, `utcnow`) and Python object exports belong on [`Pldt`](pldt.md); pass a completed `Pldt` into a query with `pl.lit(...)`.
+Eager-only factories (`fromdatetime64`, `date_range`, `now`, `today`, `utcnow`) and Python object exports (`datetime()`, `timetz`) belong on [`Pldt`](pldt.md); pass a completed `Pldt` into a query with `pl.lit(...)`.
 
 ### Calendar coordinates (`fromdayofyear`, `fromisocalendar`, `fromordinal`)
 
@@ -146,7 +157,7 @@ print(out["ord"].dt.strftime("%Y-%m-%d").to_list())
 
 ### Formatted text, ISO text, and clock combination
 
-`strptime` requires an explicit `unit` when the format contains a fractional directive such as `%f` (literal `%%f` keeps the `"us"` default), and an explicit `tz` when parsing a timezone. `fromisoformat` always requires an explicit `unit` on expressions.
+`strptime` compiles the format string at expression creation (raising `ValueError` immediately on invalid or conflicting directives such as `"%G"` without `"%V"`), requires an explicit `unit` when the format contains a fractional directive such as `%f` (literal `%%f` keeps the `"us"` default), and requires an explicit `tz` when parsing a timezone. `fromisoformat` requires an explicit `unit` for `String` columns (omitting `unit` raises `ComputeError` during `collect_schema()`), whereas an untyped `pl.Null` column plans to `Datetime("ms")` when `unit` is omitted.
 
 (expr-strptime-chosen-resolution)=
 ```python
@@ -249,7 +260,7 @@ print(dates.dt.strftime('%Y-%m-%d %H:%M %z').to_list())
 ['1970-01-01 09:00 +0900', None]
 ```
 
-Passing `tz` to `fromdatetime` reinterprets source wall clocks in that zone; call `.pldt.tz_convert(...)` afterward to keep the instant and change only the timezone display:
+Passing `tz` to `fromdatetime` reinterprets source wall clocks in that zone. To preserve the original UTC instant and change only the timezone display, **omit `tz`** in `fromdatetime()` and chain `.pldt.tz_convert(...)` (or call `.pldt.tz_convert(...)` directly on an existing aware `Datetime` column):
 
 (reader-expr-datetime-source-zone)=
 ```python
@@ -270,6 +281,8 @@ print(frame.select(new_zone.pldt.isoformat())['event'].to_list()[0])
 1970-01-01T00:00:00+00:00
 1970-01-01T00:00:00+09:00
 ```
+
+---
 
 ## Grouping, snapshots, and expression serialization
 
@@ -327,7 +340,7 @@ print(fresh.to_list())
 
 ### Serialize and restore expressions in the same environment
 
-Polars can serialize and deserialize `.pldt` expressions within a compatible environment where the same rsTimes plugin is installed:
+Polars can serialize and deserialize `.pldt` expressions within a compatible environment where the same `rsTimes` plugin is installed:
 
 (expr-restore-native-query)=
 ```python

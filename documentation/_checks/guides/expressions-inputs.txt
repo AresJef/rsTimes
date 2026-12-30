@@ -29,12 +29,13 @@
 ...     (pl.Series('raw', [1, None], dtype=pl.Datetime('us', 'UTC')), pl.Datetime('us', 'UTC'), [1, None]),
 ...     (pl.Series('raw', [0, None], dtype=pl.Date), pl.Datetime('ms'), [0, None]),
 ...     (pl.Series('raw', [1, None], dtype=pl.Int64), pl.Datetime('ns'), [1, None]),
-...     (pl.Series('raw', [1.0, float('nan')]), pl.Datetime('ns'), [1, None]),
+...     (pl.Series('raw', [float('nan'), None]), pl.Datetime('ns'), [None, None]),
 ...     (pl.Series('raw', [None], dtype=pl.Null), pl.Datetime('ms'), [None]),
 ...     (pl.Series('raw', [-2**63, None], dtype=pl.Datetime('ns')), pl.Datetime('ns'), [-2**63, None]),
 ... ]
 >>> for column, dtype, ticks in sources:
 ...     check_dates(pl.DataFrame(column), pl.col('raw').pldt.parse(), dtype, ticks)
+>>> check_polars_error(pl.DataFrame({'raw': pl.Series([1.0, float('nan')])}), pl.col('raw').pldt.parse(), 'integer tick')
 >>> numeric = pl.DataFrame({'raw': pl.Series([0, None], dtype=pl.Int64)})
 >>> check_dates(numeric, pl.col('raw').pldt.parse(unit='us', tz='Asia/Shanghai'), pl.Datetime('us', 'Asia/Shanghai'), [0, None])
 >>> naive = pl.DataFrame({'raw': pl.Series([0, None], dtype=pl.Datetime('us'))})

@@ -16,7 +16,7 @@
 >>> switched = wall.tz_switch('UTC', base_tz='Asia/Shanghai', naive=True)
 >>> (switched.tz is None, switched.asi8.tolist(), switched.unit, switched.name)
 (True, [0, -9223372036854775808], 'ns', 'event')
->>> for call, exception in ((lambda: wall.tz_convert('UTC'), TypeError), (lambda: aware.tz_localize('UTC'), TypeError), (lambda: wall.tz_switch('UTC'), ValueError), (lambda: wall.tz_switch('UTC', base_tz='Asia/Shanghai', naive=1), TypeError)):
+>>> for call, exception in ((lambda: wall.tz_convert('UTC'), ValueError), (lambda: aware.tz_localize('UTC'), ValueError), (lambda: wall.tz_switch('UTC'), ValueError), (lambda: wall.tz_switch('UTC', base_tz='Asia/Shanghai', naive=1), TypeError)):
 ...     try:
 ...         call()
 ...     except exception:

@@ -10,6 +10,20 @@ def declarations(path):
         path = path.with_suffix(".py")
     tree = ast.parse(path.read_bytes(), filename=str(path))
     if path.suffix == ".pyi":
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef):
+                clean_defaults(node)
+            elif isinstance(node, ast.ClassDef) and node.name == "Pydt":
+                node.bases = [ast.parse("datetime.datetime", mode="eval").body]
+            elif isinstance(node, ast.ClassDef) and node.name == "Pddt":
+                node.body = [item for item in node.body if not (
+                    isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+                    and item.target.id == "_data"
+                )]
+        tree.body = [node for node in tree.body if not (
+            isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+            and node.target.id == "_UNSET"
+        )]
         return tree
     keep = []
     for node in tree.body:
@@ -74,9 +88,13 @@ def clean_class(cls):
         if node.name in overloads and not overloaded(node):
             continue
         node.body = (node.body[:1] if ast.get_docstring(node) else []) + [ast.Expr(ast.Constant(Ellipsis))]
-        for defaults in (node.args.defaults, node.args.kw_defaults):
-            for index, value in enumerate(defaults):
-                if value and any(isinstance(n, ast.Name) and n.id == "_UNSET" for n in ast.walk(value)):
-                    defaults[index] = ast.Constant(Ellipsis)
+        clean_defaults(node)
         body.append(node)
     cls.body = body or [ast.Expr(ast.Constant(Ellipsis))]
+
+
+def clean_defaults(node):
+    for defaults in (node.args.defaults, node.args.kw_defaults):
+        for index, value in enumerate(defaults):
+            if value and any(isinstance(n, ast.Name) and n.id == "_UNSET" for n in ast.walk(value)):
+                defaults[index] = ast.Constant(Ellipsis)

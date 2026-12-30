@@ -6,15 +6,15 @@
 
 | Operation category | What `Pddt` returns | Key rule |
 | --- | --- | --- |
-| In-unit rsTimes calendar methods (`add`, `sub`, `to_*`, `pddt.replace` keeping `tzinfo`) | `Pddt` (or subclass) | Preserves fixed `unit` (`s`/`ms`/`us`/`ns`) and timezone; never silently widens or rounds. |
+| In-unit `rsTimes` calendar methods (`add`, `sub`, `to_*`, `pddt.replace` keeping `tzinfo`) | `Pddt` (or subclass) | Preserves fixed `unit` (`s`/`ms`/`us`/`ns`) and timezone; never silently widens or rounds. `+ Delta` shifts local wall-clock fields across DST transitions, while `+ datetime.timedelta` shifts elapsed UTC instants. |
 | Explicit unit conversion (`as_unit(unit, round_ok=True)`) | `Pddt` (or subclass) | Changes storage to `"s"`, `"ms"`, `"us"`, or `"ns"`; default `round_ok=True` floors toward the earlier tick when coarsening (`round_ok=False` raises `ValueError` on inexact ticks). |
-| Timezone operations (`tz_localize`, `tz_convert`, `tz_switch`, `astimezone`, `pddt.replace(tzinfo=...)`) | `Pddt` (or subclass) | Attaches, converts, or removes (`None`) the timezone as requested while keeping the column's `unit`. |
-| Subsetting and selection (slicing, `dropna()`, `unique()`, `take()`, `repeat()`) | `Pddt` (or subclass) | `take` and `repeat` delegate fully to pandas while preserving `unit`, `tz`, and `NaT` positions. |
+| Timezone operations (`tz_localize`, `tz_convert`, `tz_switch`, `astimezone`, `pddt.replace(tzinfo=...)`) | `Pddt` (or subclass) | Attaches, converts, or removes (`None`) the timezone as requested while keeping the column's `unit`. `tz_localize(None)` legally drops timezone metadata from an aware `Pddt` while keeping local wall clocks; attaching a non-`None` zone to an aware `Pddt` or calling `tz_convert(...)` on a naive `Pddt` raises `ValueError`. |
+| Subsetting and selection (slicing, `dropna()`, `unique()`, `take()`, `repeat()`) | `Pddt` (or subclass) | `take` and `repeat` delegate directly to pandas without wrapping host exceptions, while preserving `unit`, `tz`, and `NaT` positions. |
 | Inherited `reindex(...)` | 2-tuple `(pandas.Index, ndarray \| None)` | Delegates to pandas; the returned label type depends on `target` (matching or reordered `Pddt` targets stay `Pddt`, while non-date targets return a plain `pandas.Index`). When source and target labels match in the same order, `indexer` is `None` (check `indexer is None` before using it); wrap the returned labels in `Pddt(...)` only when they are dates or timestamps and you need `Pddt` methods. |
 | Single-element indexing (`pddt[i]`) | `pd.Timestamp` or `pd.NaT` | Standard pandas scalar indexing. |
 | pandas `DateOffset` arithmetic (`pddt + pd.offsets.MonthEnd()`) | Plain `pandas.DatetimeIndex` | Delegated directly to pandas' offset engine. |
 | Field replacement (`pddt.pddt.replace(...)`) | `Pddt` | `pandas.DatetimeIndex` has no `.replace` on pandas 2.3/3.0; on pandas 3.1, inherited `Index.replace(...)` replaces whole values and returns a plain `DatetimeIndex`. |
-| Exports (`to_series`, `to_frame`, `to_list`) | pandas `Series` / `DataFrame` / Python `list` | Standard pandas containers. |
+| Exports (`to_series`, `to_frame`, `to_list`, `datetime()`, `date`) | pandas `Series` / `DataFrame` / Python `list` / `ndarray` | Standard pandas containers. `Pddt.datetime()` and `Pddt.date` raise `OverflowError` for years outside `1..9999`; keep wide columns in `Pddt` and read `.year`, `.isoformat()`, or `.isocalendar()` instead. |
 
 ## Inherited pandas operations on `Pddt`
 
@@ -41,7 +41,7 @@ print(quarters.isna().tolist())
 
 ### Positional `take` and pandas version compatibility
 
-`take` delegates to pandas, including `allow_fill` and `fill_value` semantics across supported pandas versions (pandas 2.3.3, 3.0.6, and 3.1+):
+`take` delegates directly to pandas without wrapping host errors, preserving `allow_fill` and `fill_value` semantics across supported pandas versions (pandas 2.3.3, 3.0.6, and 3.1+):
 
 (ref-pddt-take-missing)=
 ```python
@@ -127,4 +127,4 @@ print(match.tolist())
 [True, False]
 ```
 
-See the [pandas member index](host-pandas-index.rst) for all 180 inherited `DatetimeIndex` and `Index` entries, and the [`Pddt` reference](reference/rstimes/pddt/index.rst) for rsTimes-owned methods.
+See the [pandas member index](host-pandas-index.rst) for all 180 inherited `DatetimeIndex` and `Index` entries, and the [`Pddt` reference](reference/rstimes/pddt/index.rst) for `rsTimes`-owned methods.

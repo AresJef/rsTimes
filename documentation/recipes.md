@@ -1,6 +1,6 @@
 # End-to-end date workflows
 
-These recipes combine parsing, calendar shifts, fixed storage units, and cross-container interchange into complete workflows. Use them to see how `rsTimes 1.2.0` behaves when moving data between text feeds, Python scalars, pandas, Polars, and Apache Arrow.
+These recipes combine parsing, calendar shifts, fixed storage units, and cross-container interchange into complete workflows. Use them to see how `rsTimes 2.0.0` moves data between text feeds, Python scalars, pandas, Polars, and Apache Arrow without losing precision or mixing container semantics.
 
 ---
 
@@ -30,7 +30,9 @@ print(dates["renewal"].to_physical().to_list())
 [1709208000000000123, None, 1711713600000000789]
 ```
 
-January 31 clamps to February 29 in leap year 2024, February 29 moves to March 29, the `123 ns` and `789 ns` sub-microsecond tails stay intact, and the `None` row stays `null` at its original position. Calling `collect()` executes the deferred expression plan; see [Polars expressions](guides/expressions.md) for planning, execution, and error stages.
+January 31 clamps to February 29 in leap year 2024, February 29 moves to March 29, the `123 ns` and `789 ns` sub-microsecond tails stay intact, and the `None` row stays `null` at its original position.
+
+Calling `collect()` executes the deferred expression plan. Static options, `strptime` formats, `Configs` snapshots, and oversized static integers (such as `fsp(2**100)`) are validated immediately when you build the expression (raising ordinary Python `TypeError`, `ValueError`, or `OverflowError`), whereas schema-planning and row-evaluation failures raise `polars.exceptions.ComputeError` prefixed `Expr.pldt.<method>:` during `collect_schema()`, `select()`, or `collect()`. See [Polars expressions](guides/expressions.md) for planning, execution, and recovery details.
 
 ---
 
@@ -78,7 +80,14 @@ print(column.isoformat().to_list())
 ['2024-02-29T12:00:00.000000123', None]
 ```
 
-`Pddt` keeps pandas `NaT` (dropped from display above by `.dropna()`) while `Pldt` keeps Polars `null`. Both retain `"ns"` storage precision; `Pydt` stores microseconds and rounds finer `Delta` changes once to the nearest microsecond (ties to even). See [Shift dates and clocks with Delta](guides/delta.md) and [Core concepts](getting-started/concepts.md) for unit, rounding, and timezone rules.
+`Pddt` keeps pandas `NaT` (dropped from display above by `.dropna()`) while `Pldt` keeps Polars `null`. Both retain `"ns"` storage precision; `Pydt` stores microseconds and rounds finer `Delta` changes once to the nearest microsecond (ties to even).
+
+When your timestamps carry a regional DST timezone:
+
+- On **`Pddt` and `Pldt`**, `+ Delta(...)` shifts **local wall-clock fields** across DST transitions, while `+ datetime.timedelta(...)` shifts **elapsed UTC instant time**.
+- On **scalar `Pydt`** (matching Python `datetime`), both `+ Delta(...)` and `+ datetime.timedelta(...)` move local wall-clock fields; convert to UTC first when you need elapsed instant arithmetic.
+
+See [Shift dates and clocks with Delta](guides/delta.md) and [Core concepts](getting-started/concepts.md) for unit, rounding, and timezone rules.
 
 ---
 
@@ -105,7 +114,7 @@ print(restored.is_null().to_list())
 [False, True, False]
 ```
 
-The Arrow timestamp array carries the `"ns"` unit and `"UTC"` timezone automatically; pass `name=source.name` when rebuilding `Pldt` from a standalone Arrow array.
+The Arrow timestamp array carries the `"ns"` unit and `"UTC"` timezone automatically; pass `name=source.name` when rebuilding `Pldt` from a standalone Arrow array. When constructing bare-tick columns directly (as in `Pldt([-(2**63), None, 123], ...)` or `Pddt([...])`), pass integers for raw ticks (`float("nan")` is preserved as missing `null`/`NaT`, while non-`NaN` floats such as `1.0` raise `TypeError`; use `fromseconds(...)` for floating-point seconds).
 
 ### Handling the NumPy `NaT` collision
 

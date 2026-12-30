@@ -72,7 +72,7 @@ TypeError
 >>> for unit in ('ps', 'fs', 'as'):
 ...     try:
 ...         Delta() + np.timedelta64(1, unit)
-...     except TypeError as error:
+...     except ValueError as error:
 ...         assert 'unsupported NumPy timedelta64 unit' in str(error)
 ...         continue
 ...     raise AssertionError(unit)

@@ -6,7 +6,7 @@ Use `Configs` whenever your date strings use day-first ordering, domain-specific
 
 ## Choose date order (`yearfirst` and `dayfirst`)
 
-Set `yearfirst` and `dayfirst` when constructing `Configs`. Both flags are read-only on the instance; pass `yearfirst` or `dayfirst` directly to a parse call when you want a one-off override.
+Set `yearfirst` and `dayfirst` when constructing `Configs`. Both flags are read-only on the instance; pass `yearfirst` or `dayfirst` directly to any parse call for a **one-off override** without changing `cfg` (boolean options accept `bool` and NumPy boolean scalars only, rejecting integers such as `1` with `TypeError`):
 
 (configs-use-day-first)=
 ```python
@@ -23,7 +23,7 @@ print(value.date())
 2024-02-01
 ```
 
-Call `rules.order_hint()` to inspect the active order (`"Y/M/D"`, `"Y/D/M"`, `"M/D/Y"`, or `"D/M/Y"`).
+Call `rules.order_hint()` to inspect the active order (`"Y/M/D"`, `"Y/D/M"`, `"M/D/Y"`, or `"D/M/Y"`). To make a different permanent order, allocate a second `Configs(...)` instance.
 
 ---
 
@@ -54,14 +54,14 @@ Each vocabulary table maps tokens to one parser role:
 | `jump` | Separator or noise words that can be skipped (may overlap other tables). |
 | `pertain` | Linking words such as `"of"`. |
 | `utc` | Labels treated as UTC. |
-| `tzoffset` | Fixed UTC offsets in integer seconds (`add_tzoffset` accepts `hours`, `minutes`, `seconds`). |
-| `tzone` | Exact IANA region names (for example `"America/New_York"`). |
+| `tzoffset` | Fixed UTC offsets in integer seconds (`add_tzoffset` accepts `hours`, `minutes`, `seconds`, bounded to `[-86399, 86399]` seconds). |
+| `tzone` | Exact IANA region names (for example `"America/New_York"`, bounded to 128 UTF-8 bytes total and 64 bytes per segment). |
 | `month` | Month names mapped to `1..12` (January = `1`). |
 | `weekday` | Weekday names mapped to `0..6` (Monday = `0`). |
 | `hms` | Clock unit words mapped to `0` (hour), `1` (minute), `2` (second). |
 | `ampm` | Meridiem words mapped to `0` (AM) or `1` (PM). |
 
-Reading a table property (such as `rules.month`) returns an independent snapshot—always mutate a `Configs` object through its `add_*`, `del_*`, and `set_*` methods. Ordinary vocabulary matches lowercase, uppercase, and title-case forms automatically, while `tzone` requires exact IANA spelling. Integer table codes reject `bool`.
+Reading a table property (such as `rules.month`) returns an independent copy of that dictionary (mutating the returned dictionary does not affect the original `Configs` instance)—always update a `Configs` object through its `add_*`, `del_*`, and `set_*` methods. Ordinary vocabulary matches lowercase, uppercase, and title-case forms automatically, while `tzone` requires exact IANA spelling. Integer table codes accept `int` and `__index__` objects and reject `bool` and floats with `TypeError`.
 
 ---
 
@@ -92,9 +92,9 @@ If a string contains both a registered regional zone and a fixed offset, the reg
 
 ---
 
-## Clear, reset, and guard against conflicts
+## Clear, reset, and separate `ConfigError`, `ParseError`, and `RuntimeError`
 
-`clear_settings()` empties every vocabulary table, and `reset_settings()` restores all default tables. Neither changes `yearfirst` or `dayfirst`—create a new `Configs` instance to change the date order.
+`clear_settings()` empties every vocabulary table, and `reset_settings()` restores all default tables. Neither changes `yearfirst` or `dayfirst`—create a new `Configs` instance to change the date order:
 
 (configs-reset-vocabulary)=
 ```python
@@ -114,15 +114,21 @@ D/M/Y
 None
 ```
 
-Conflicting words across distinct semantic tables raise `ConfigError`, and any failed `set_*` or `add_*` call leaves the previous configuration unchanged (atomic failure).
+Three different exceptions tell you what went wrong and what to do next:
+
+| Exception | When it happens | Recovery |
+| --- | --- | --- |
+| **`ConfigError`** | Registering a conflicting word across distinct semantic tables, an empty/invalid token, or an out-of-range offset in `add_*` / `set_*`. | Fix the rule; failed mutations are atomic and leave the previous `Configs` tables untouched. |
+| **`ParseError`** | Parsing fails on text (including an unavailable registered timezone name in `tzone`). | Catch `ParseError` before `ValueError`, verify the text or registered timezone data, and re-run. |
+| **`RuntimeError`** | A thread edits `Configs` while another thread reads or edits the same instance concurrently. | Finish all mutations before sharing a `Configs`, guard writes externally, or make per-thread copies beforehand with `copy.copy(cfg)`. |
 
 ---
 
-## Copy, save with `pickle`, and share across threads
+## Copy, save with `pickle`, and understand read versus freeze timing
 
 ### Copy independently for different feeds
 
-Both `copy.copy` and `copy.deepcopy` return an independent editable `Configs` instance, so editing one never affects the other:
+Both `copy.copy` and `copy.deepcopy` return an independent editable `Configs` instance (`Configs` has no `.copy()` method), so editing one never affects the other:
 
 (configs-copy-month-mapping)=
 ```python
@@ -172,7 +178,9 @@ D/M/Y
 
 `Configs` pickles a version 2 snapshot containing the two order flags, eight vocabulary tables, and registered `tzone` region names. Older version 1, legacy, or malformed snapshots raise `ValueError` or `TypeError` on load without modifying the target configuration.
 
-### Share safely across threads and Polars expressions
+### Live reads versus frozen Polars `Expr` snapshots
 
-- **Free-threaded & multi-threaded Python**: Finish all `add_*`/`del_*`/`set_*` edits before publishing a `Configs` instance to worker threads, synchronize external edits, or make independent copies beforehand with `copy.copy(cfg)` (`Configs` has no `.copy()` method). Concurrent read-only parsing on a shared `Configs` is thread-safe (including first-use cache initialization), whereas overlapping edits or concurrent mutation and reading on the same instance can conflict or raise `RuntimeError`—do not rely on `RuntimeError` to detect every race. See [Free-threaded Python](../compatibility/free-threaded.md).
-- **Polars `Expr.pldt`**: Expression methods capture a snapshot of `Configs` when the expression is constructed; editing `Configs` later does not alter an already-built expression. See [Polars expressions](expressions.md) and the [Parser API reference](../api/reference/rstimes/parser/index.rst).
+When your changes take effect depends on whether you run an eager call or build a lazy Polars expression:
+
+- **Eager calls (`parse_str`, `parse`, `parse_to_epoch`, `Pydt.parse`, `Pddt.parse`, `Pldt.parse`, `Series.pldt.parse`)**: read the live `Configs` state at call time. Concurrent read-only parsing on a shared `Configs` is thread-safe (including first-use cache initialization), whereas concurrent mutation and reading can raise `RuntimeError`—finish edits before publishing to threads, or copy with `copy.copy(cfg)` beforehand. See [Free-threaded Python](../compatibility/free-threaded.md).
+- **Polars `Expr.pldt`**: freezes an immutable snapshot of `Configs` at **expression creation time**, so worker threads execute with zero Python interaction. Editing `Configs` afterward never changes an already-built expression—rebuild the expression if you want new rules to apply. See [Polars expressions](expressions.md) and the [Parser API reference](../api/reference/rstimes/parser/index.rst).

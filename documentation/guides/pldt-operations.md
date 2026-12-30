@@ -1,10 +1,12 @@
 # Shift, round, diff, and query Pldt
 
-Calendar transforms, arithmetic, rounding, and boundary snaps on `Pldt` and `Series.pldt` preserve the column's `unit`, timezone, name (including names containing embedded NUL bytes on single-column outputs, while multi-field outputs keep their defined field names), and `null` positions.
+Calendar transforms, arithmetic, rounding, and boundary snaps on `Pldt` and `Series.pldt` execute eagerly, preserve the column's locked `unit`, timezone, name (including names containing embedded NUL bytes on single-column outputs, while multi-field outputs keep their defined field names), and `null` positions, and raise Python `ValueError`, `TypeError`, or `OverflowError` directly on invalid inputs (numeric parameters reject `bool` and floats in discrete integer slots with `TypeError`).
+
+---
 
 ## Shift by calendar fields or move to a target period
 
-Use `to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus their current, previous, and next variants: `to_curr_*`, `to_prev_*`, and `to_next_*`) to move to a target calendar period. Target days clamp to the last valid day of the destination month; weekdays number Monday=`0` through Sunday=`6` (or call `to_monday` through `to_sunday` for the current week).
+Use `to_year`, `to_quarter`, `to_month`, `to_weekday`, and `to_day` (plus the current, previous, and next variants `to_curr_*`, `to_prev_*`, and `to_next_*` for `year`, `quarter`, `month`, and `weekday`—there are no `*_day` variants; use `to_yesterday` / `to_tomorrow` for adjacent days) to move to a target calendar period. Target days clamp to the last valid day of the destination month; weekdays number Monday=`0` through Sunday=`6` (or call `to_monday` through `to_sunday` for the current week).
 
 (pldt-fit-next-month-end)=
 ```python
@@ -94,9 +96,11 @@ print(adjusted.isoformat().to_list())
 ['2024-02-28T00:00:00', None]
 ```
 
-## Add or subtract calendar increments, Delta, and durations
+---
 
-`add(...)` and `sub(...)` apply calendar and clock increments while keeping the column's `unit`; precision is checked on the net result, so cancelling fine components still succeeds on a coarser column:
+## Add or subtract calendar increments, `Delta`, and durations
+
+`add(...)` and `sub(...)` apply calendar and clock increments while keeping the column's locked `unit`; precision is checked on the net result, so cancelling fine components still succeeds on a coarser column:
 
 (pldt-add-calendar-month)=
 ```python
@@ -142,7 +146,9 @@ print(dates.isoformat().to_list())
 
 ### Calendar days (`Delta`) vs fixed elapsed duration (`timedelta` / `Duration`)
 
-`Delta` shifts (as well as `add` and `sub`) follow local wall clock—if a calendar move lands in a regional DST spring-forward gap, it adjusts in the direction of movement (forward moves after the gap; backward moves before the gap). Python `timedelta`, NumPy `timedelta64`, and Polars `Duration` advance fixed elapsed time:
+Across a regional DST transition on an aware `Pldt`:
+- **`+ Delta(days=1)`**, **`+ Delta(hours=24)`**, **`add(...)`**, and **`sub(...)`** shift **local wall-clock fields** (`12:00 → 12:00`). If a calendar move lands inside a spring-forward gap, `Pldt` adjusts in the direction of movement (forward moves step after the gap; backward moves step before it).
+- **`+ datetime.timedelta(...)`**, NumPy `timedelta64`, and Polars `Duration` shift **elapsed UTC instant time** (`12:00 → 13:00` across a 23-hour spring-forward day). (By contrast, on scalar `Pydt` and Python `datetime`, both `+ Delta` and `+ timedelta` move local wall clocks.)
 
 (pldt-calendar-day-versus-duration)=
 ```python
@@ -198,9 +204,11 @@ print(moved.strftime('%Y-%m-%d %H:%M').to_list()[0])
 2023-12-31 14:30
 ```
 
+---
+
 ## Find period boundaries and round to a grid
 
-`to_first_of`/`to_last_of` select the first or last calendar day while keeping clock time; `to_start_of`/`to_end_of` move to the first or last representable tick in the column's `unit`. Matching `is_*` predicates return a Boolean Series with `False` at `null` rows:
+`to_first_of` / `to_last_of` (`"Y"`, `"Q"`, `"M"`, `"W"`) select the first or last calendar day while keeping clock time; `to_start_of` / `to_end_of` (`"Y"`, `"Q"`, `"M"`, `"W"`, `"D"`, `"h"`, `"m"`, `"s"`, `"ms"`, `"us"`) move to the first or last representable tick in the column's locked `unit`. Matching `is_*` predicates return a Boolean `Series` with `False` at `null` rows:
 
 (pldt-exact-month-boundary)=
 ```python
@@ -271,11 +279,11 @@ True False
 ```
 
 (pldt-calendar-clock-edge)=
-`normalize()` moves each row to the first valid local clock of its day (handling midnight DST transitions) and raises `OverflowError` if a boundary exceeds `unit` or named-zone capacity.
+`normalize()` moves each row to the first valid local clock of its day (handling midnight DST transitions) and raises `OverflowError` on eager `Pldt` / `Series.pldt` if a boundary exceeds `unit` or named-zone capacity.
 
-### Round, floor, ceil, fsp, and snap
+### Round, floor, ceil, `fsp`, and `snap`
 
-`.pldt.round(freq)` (ties to even), `.pldt.floor(freq)`, and `.pldt.ceil(freq)` take a positive fixed frequency string (`"s"`, `"us"`, `"500ms"`) or `timedelta`. `fsp(precision)` returns a new column with truncated fractional seconds (not in-place), and `snap(unit)` moves to the nearest natural period start (midpoints break toward the later instant); all preserve `unit`:
+`.pldt.round(freq)` (ties to even), `.pldt.floor(freq)`, and `.pldt.ceil(freq)` take a positive fixed frequency string (`"s"`, `"us"`, `"500ms"`) or `datetime.timedelta` (call them through `.pldt` so they stay separate from inherited `Series.round`/`floor`/`ceil`). `fsp(precision)` returns a new column with truncated fractional seconds (not in-place), and `snap(unit)` moves to the nearest natural period start (midpoints break toward the later instant); all preserve `unit`:
 
 (pldt-round-ties-even)=
 ```python
@@ -367,10 +375,12 @@ print(dates.isoformat().to_list())
 ['2024-01-02T00:00:00', '2024-01-03T00:00:00', None]
 ```
 
+---
+
 ## Count calendar boundaries vs measure elapsed duration
 
-- **`.pldt.diff(dtobj, unit, absolute=False, inclusive="one")`**: counts crossed unit buckets (`self - dtobj`) as nullable `Int64` (awareness must match; numeric targets are seconds).
-- **`events - other_date`**: returns a Polars `Duration` Series at the finer common precision (subtracting a duration `events - td` keeps `Pldt` and its `unit`).
+- **`.pldt.diff(dtobj, unit, absolute=False, inclusive="one")`**: counts crossed unit buckets (`self - dtobj`) as nullable `Int64` (awareness must match; numeric targets are seconds; out-of-range target strings raise `OverflowError`).
+- **`events - other_date`**: returns a Polars `Duration` Series at the finer common precision (subtracting a duration `events - td` keeps `Pldt` and its locked `unit`).
 - **`events.diff()`** (inherited from `polars.Series`): compares adjacent rows and returns a Polars `Duration` Series in the input unit.
 
 (pldt-count-month-boundary)=
@@ -434,9 +444,17 @@ print(elapsed.to_physical().to_list())
 [None, 1001, None]
 ```
 
+---
+
 ## Query calendar fields, ISO weeks, and timezone flags
 
-Calendar integer properties return nullable `Int64` (`weekday` is Monday=`0`, `isoweekday()` starts at `1`, `nanosecond` is the `0..999` tail within the microsecond). Boolean match queries like `is_month(...)` return `False` at `null` rows:
+Check whether a member on `Pldt` / `Series.pldt` is a **property** or a **method**:
+
+| Category | Members | Return type & `null` behavior |
+| --- | --- | --- |
+| **Properties** (no `()`) | `year`, `quarter`, `month`, `day`, `hour`, `minute`, `second`, `millisecond`, `microsecond`, `nanosecond`, `weekday` (Monday=`0`), `day_of_year`, `days_in_month`, `is_leap_year`, `date`, `time`, `timetz`, `values_naive`, `tzinfo`, `tz_available` (`set`), plus `pldt` on `Pldt` instances only (not nested inside `Series.pldt`) | Nullable `Int64` / `Boolean` / temporal `Series`, `ndarray` (`timetz`), or column metadata (`nanosecond` is the `0..999` tail within the microsecond). |
+| **Integer methods** (call with `()`) | `isoyear()`, `isoweek()`, `isoweekday()` (Monday=`1`), `day_of_month()`, `day_of_quarter()`, `days_in_quarter()`, `days_in_year()`, `days_bf_month()`, `days_bf_quarter()`, `days_bf_year()`, `leap_bt_year(...)`, `utcoffset_seconds()` | Nullable `Int64` `Series` (`utcoffset_seconds()` is `null` for missing or naive rows). |
+| **Boolean methods** (call with `()`) | `is_long_year()`, `is_year(...)`, `is_quarter(...)`, `is_month(...)`, `is_day(...)`, `is_weekday(...)`, `is_first_of(...)`, `is_last_of(...)`, `is_start_of(...)`, `is_end_of(...)`, `is_dst()`, `is_past()`, `is_future()` | `Boolean` `Series` with `False` at `null` rows (`is_utc()` and `is_local()` return a single Python `bool`). Note that `is_long_year()` is a **method**, unlike the `is_leap_year` property. |
 
 (pldt-match-calendar-month)=
 ```python

@@ -17,7 +17,7 @@ TOOLS = DOC / "_tools"
 PROFILES = ("full", "polars-only", "core", "pandas2", "current",
             "nogil315", "nogil314", "optional-exports",
             "public-install", "windows-full")
-EXECUTIONS = {"select", "collect", "select-raises", "collect-raises"}
+EXECUTIONS = {"select", "collect", "select-raises", "collect-raises", "collect_schema-raises"}
 WARNING = "dependency-warning-filter"
 RECIPE = "recipe-event-renewals"
 
@@ -163,7 +163,7 @@ def require_expression(path, events, raises=None):
             continue
         effect = event["effect"]
         if raises and event.get("phase") == "visible" and event.get("exception") == raises:
-            if effect in {"raises", "select-raises", "collect-raises"}:
+            if effect in {"raises", "select-raises", "collect-raises", "collect_schema-raises"}:
                 return
         number = event.get("expression_id")
         if type(number) is not int or event.get("origin_phase") != "visible":

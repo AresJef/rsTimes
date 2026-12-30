@@ -1,6 +1,8 @@
 """Check reader-visible API copy after Sphinx has rendered it."""
 
 import argparse
+import ast
+import copy
 import json
 from pathlib import Path
 import re
@@ -9,10 +11,9 @@ import runpy
 from bs4 import BeautifulSoup
 
 
-TYPES = runpy.run_path(str(Path(__file__).with_name("public_types.py")))
 REGIONAL = runpy.run_path(str(Path(__file__).with_name("check_regional_raises.py")))
-PRIVATE_TYPES = set(TYPES["LABELS"]) | TYPES["INLINE"] | set(TYPES["EXTERNAL"])
-PRIVATE_TYPE = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(PRIVATE_TYPES))) + r")\b")
+PRIVATE_TYPE = re.compile(r"\b_[a-zA-Z]\w*\b")
+NUMPY_SCALAR = re.compile(r"\b(?:numpy|np)\s*\.\s*float(?:16|32|64)\b")
 KNOWN_BAD_COPY = re.compile(
     r"\b(?:curr|prev)\s+calendar\b|\bA Int64\b|\botherwise0\b|\bcore17\b|\bversion[12]\b",
     re.IGNORECASE,
@@ -105,9 +106,39 @@ def parser_results_complete(fields):
     return True
 
 
-def signature_problems(signatures):
+def pydt_parameters(tree):
+    """Read the public call shapes independently of AutoAPI's receiver removal."""
+    cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Pydt")
+    expected = {}
+    for method in cls.body:
+        if not isinstance(method, ast.FunctionDef):
+            continue
+        args = copy.deepcopy(method.args)
+        positional = args.posonlyargs or args.args
+        if positional and positional[0].arg in {"self", "cls"}:
+            positional.pop(0)
+        entry = "rstimes.pydt.Pydt." + method.name
+        expected.setdefault(entry, []).append(ast.unparse(args))
+    return expected
+
+
+def signature_problems(signatures, expected=None):
+    seen = {}
     for tag in signatures:
         entry = tag.get("id") or owner(tag)
+        params = [item.get_text().strip() for item in tag.select(".sig-param")]
+        if re.search(r"\(\s*/", tag.get_text()) or params[:1] == ["/"]:
+            yield entry, "Leading positional-only separator"
+        if expected and entry in expected:
+            # AutoAPI expands these imported Pydt annotations to their qualified names.
+            text = ", ".join(params)
+            for name in ("rstimes.parser.Configs", "rstimes.delta.Delta", "dateutil.relativedelta.relativedelta"):
+                text = text.replace(name, name.rsplit(".", 1)[1])
+            try:
+                actual = ast.unparse(ast.parse(f"def f({text}): ...").body[0].args)
+            except SyntaxError:
+                actual = text
+            seen.setdefault(entry, []).append(actual)
         if re.search(r"\bdatetime\.datetime\.(?:datetime|timedelta|date|time|tzinfo)\b",
                      tag.get_text(strip=True)):
             yield entry, "Nested datetime class in signature"
@@ -132,8 +163,36 @@ def signature_problems(signatures):
             if len(set(headings)) != count or len(fields) != count or not complete:
                 yield entry, "Expected one operand and result description per overload"
 
+    for entry, shapes in (expected or {}).items():
+        if seen.get(entry) != shapes:
+            yield entry, f"Expected parameters {shapes!r}, found {seen.get(entry, [])!r}"
 
-def check(html):
+
+def type_problems(main):
+    # The guide includes every transitively referenced definition, even if its
+    # label does not appear directly in a signature.
+    for tag in main.select("dt.sig, dl.field-list, #signature-type-guide"):
+        body = visible(tag)
+        if private := PRIVATE_TYPE.search(body):
+            yield tag, f"Private type {private[0]}"
+        if scalar := NUMPY_SCALAR.search(body):
+            yield tag, f"Internal NumPy scalar {scalar[0]}"
+        if BACKTICKS in body:
+            yield tag, "Unrendered backticks"
+
+
+def check(html, stubs=None):
+    tools = Path(__file__).resolve().parent
+    if stubs is None and not (tools.parent / "_stubs").exists():
+        # Local checks can run directly against the installed wheel outside the build tree.
+        import rstimes
+
+        tree = runpy.run_path(str(tools / "_wheel_ast.py"))["declarations"](
+            Path(rstimes.__file__).parent / "pydt.pyi")
+        runpy.run_path(str(tools / "public_types.py"))["present"](tree)
+    else:
+        tree = ast.parse(((stubs or tools.parent / "_stubs") / "rstimes/pydt.pyi").read_bytes())
+    pydt_contract = pydt_parameters(tree)
     pages = set((html / "api").rglob("*.html"))
     pages.update(html / path for path in REGIONAL["API_PAGES"])
     problems, fields, notes_seen, page_records = [], [], [], {}
@@ -141,6 +200,7 @@ def check(html):
     regional_raises = []
     guide_contracts = {}
     root = html / "api/reference/rstimes"
+    pages.add(root / "pydt/index.html")
 
     def fail(path, entry, field, reason):
         problems.append(dict(page=path.relative_to(html).as_posix(), entry=entry, field=field, reason=reason))
@@ -170,14 +230,11 @@ def check(html):
             def find_id(entry):
                 return main.find(id=entry)
         signatures = main.select("dt.sig")
-        for entry, reason in signature_problems(signatures):
+        contract = pydt_contract if path == root / "pydt/index.html" else None
+        for entry, reason in signature_problems(signatures, contract):
             fail(path, entry, "signature", reason)
-        for tag in [*signatures, *main.select("dl.field-list")]:
-            body = visible(tag)
-            if private := PRIVATE_TYPE.search(body):
-                fail(path, tag.get("id", "") or owner(tag), "type", f"Private type {private[0]}")
-            if BACKTICKS in body:
-                fail(path, tag.get("id", "") or owner(tag), "parameter or return", "Unrendered backticks")
+        for tag, reason in type_problems(main):
+            fail(path, tag.get("id", "") or owner(tag), "type", reason)
         for ref in type_links:
             if find_id(ref["href"][1:]) is None:
                 fail(path, owner(ref), "type", "Missing same-page definition for " + visible(ref))
@@ -277,8 +334,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--stubs", type=Path, help="Extracted stub root used for this Sphinx build.")
     args = parser.parse_args()
-    receipt = check(args.html)
+    receipt = check(args.html, args.stubs)
     args.output.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({key: receipt[key] for key in ("status", "api_pages", "problems")}, ensure_ascii=False))
     return bool(receipt["problems"])
