@@ -9,25 +9,25 @@ The four interactive demo scripts in this directory cover `Delta`, `Parser`, `Py
 
 ## Runtime configuration and isolated environments
 
-The committed [runtime.json](runtime.json) stays pinned to the adopted rsTimes 1.2.0 release environments until rsTimes 2.0.0 completes post-publication public verification, after which [runtime.json](runtime.json) will switch to the verified 2.0.0 manifest:
+The committed [runtime.json](runtime.json) selects the verified rsTimes 2.0.0 environments for each demo.
 
-- `demo/delta.py`, `demo/parser.py`, and `demo/pydt.py` use `.local/dev/1.2.0-79ad55e6/public-oracle` (includes CyTimes and Babel for comparison).
-- `demo/pddt.py` uses `.local/dev/1.2.0-79ad55e6/public-main`.
-- Both verify the installed package and native extension against the committed [release-manifest.json](../docs/releases/1.2.0/records/release-manifest.json).
+- `demo/delta.py`, `demo/parser.py`, and `demo/pydt.py` use `.local/dev/2.0.0-f9ce5da2/public-oracle` (includes CyTimes and Babel for comparison).
+- `demo/pddt.py` uses `.local/dev/2.0.0-f9ce5da2/public-main`.
+- Both verify the installed package and native extension against the committed [release-manifest.json](../docs/releases/2.0.0/records/release-manifest.json).
 
-An external checkout does not include `.local/dev/1.2.0-79ad55e6/`. If a script exits with `Demo environment is missing`, create two isolated environments matching the pinned manifest (example on macOS/Linux with CPython 3.13):
+An external checkout does not include `.local/dev/2.0.0-f9ce5da2/`. If a script exits with `Demo environment is missing`, create two isolated environments matching the pinned manifest (example on macOS/Linux with CPython 3.13):
 
 ```sh
-python3.13 -m venv .local/releases/1.2.0/demo-public/oracle
-.local/releases/1.2.0/demo-public/oracle/bin/python -m pip install -r requirements-oracle.txt "rsTimes==1.2.0"
-python3.13 -m venv .local/releases/1.2.0/demo-public/main
-.local/releases/1.2.0/demo-public/main/bin/python -m pip install -r requirements-test.txt "rsTimes==1.2.0"
+python3.13 -m venv .local/releases/2.0.0/demo-public/oracle
+.local/releases/2.0.0/demo-public/oracle/bin/python -m pip install -r requirements-oracle.txt "rsTimes==2.0.0"
+python3.13 -m venv .local/releases/2.0.0/demo-public/main
+.local/releases/2.0.0/demo-public/main/bin/python -m pip install -r requirements-test.txt "rsTimes==2.0.0"
 ```
 
-Then update your local [runtime.json](runtime.json) so `environment` points to your `oracle` environment and `environments.pddt` points to your `main` environment. Keep `release_manifest` set to `docs/releases/1.2.0/records/release-manifest.json`, or download the matching manifest from the `v1.2.0` GitHub Release and point `release_manifest` to that file:
+Then update your local [runtime.json](runtime.json) so `environment` points to your `oracle` environment and `environments.pddt` points to your `main` environment. Keep `release_manifest` set to `docs/releases/2.0.0/records/release-manifest.json`, or download the matching manifest from the `v2.0.0` GitHub Release and point `release_manifest` to that file:
 
 ```sh
-curl -fL https://github.com/AresJef/rsTimes/releases/download/v1.2.0/release-manifest.json -o .local/releases/1.2.0/demo-public/release-manifest.json
+curl -fL https://github.com/AresJef/rsTimes/releases/download/v2.0.0/release-manifest.json -o .local/releases/2.0.0/demo-public/release-manifest.json
 ```
 
 ## Run the scripts
