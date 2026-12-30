@@ -415,15 +415,17 @@ a performance receipt. Never fabricate a receipt.
 ## Release records
 
 [Release archive](releases/) separates release notes from artifact evidence.
-Pre-release [v2.0.0 notes](releases/v2.0.0.md) document the 2.0.0 user-facing
-migration and contract changes pending remote full-matrix release CI;
-published [v1.2.0 notes](releases/v1.2.0.md) summarize 1.2.0 user-facing changes,
+Published [v2.0.0 notes](releases/v2.0.0.md) explain migration and contract
+changes. The [2.0.0 release records](releases/2.0.0/records/README.md) cover
+the frozen source, publication, public installs, Pages rollout and local adoption.
+Published [v1.2.0 notes](releases/v1.2.0.md) summarize 1.2.0 user-facing changes,
 and [1.2.0 release records](releases/1.2.0/records/README.md) document the
 frozen tag, CI bundle, publication runs, Pages rollout and local adoption.
 Check the tag, public files, installation results and Pages independently
 before reporting remote status.
 
 Verified releases have artifact manifests for
+[2.0.0](releases/2.0.0/records/release-manifest.json),
 [1.2.0](releases/1.2.0/records/release-manifest.json),
 [1.1.1](releases/1.1.1/records/release-manifest.json),
 [1.1.0](releases/1.1.0/records/release-manifest.json) and

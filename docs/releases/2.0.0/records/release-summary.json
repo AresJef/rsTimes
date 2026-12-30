@@ -1,0 +1,2007 @@
+{
+  "schema": "rstimes-release-records-summary-v1",
+  "version": "2.0.0",
+  "tag": "v2.0.0",
+  "tag_object": "5bfb88850a2c0a7f9a243fb58e3cfc160fa738c8",
+  "tagger_date": "2026-12-30T08:49:40Z",
+  "source_commit": "f9ce5da29dbaf235de0ef657b0266739ddf295c6",
+  "source_tree": "56aec946efeb203f67e1393f94bd1d9f3653f17d",
+  "performance_certification": {
+    "path": "G2-omitted",
+    "performance_included": false,
+    "performance_sha256_included": false
+  },
+  "manifest_sha256": "e6662972bfcaeddd4431e9156546e10679f40b2fa660a647e84ee3191cbdd821",
+  "sha256sums_sha256": "3f8c027be0e3221915399c2f0f5c9730a8ac93bdb332d4f0ec62fce85eb80c8b",
+  "wheel_count": 40,
+  "sdist_count": 1,
+  "sdist_sha256": "ffddbe05d74070107c92fabc63e09385190d74ea4e68c0452b617480702dc3ed",
+  "full_ci": {
+    "run_id": 52672542313,
+    "run_number": 146,
+    "attempt": 1,
+    "conclusion": "success",
+    "jobs_succeeded": 32,
+    "jobs_total": 32,
+    "skipped_jobs": 0,
+    "inherited_successes": 0,
+    "code_failures": 0,
+    "mixed_failed_job_rerun_artifacts": false,
+    "bundle_artifact_id": 18217548416,
+    "expires_at": "2027-01-06T06:39:01Z",
+    "zip_sha256": "46befbfc03193532f9b10ac1298b9fbe19cdd13c4dd3bac7dce043196cb7838e",
+    "junit": {
+      "xml": 155,
+      "full_tests": 3613690,
+      "full_passed": 3603843,
+      "full_skipped": 9847,
+      "full_passed_cases": 3596643,
+      "full_passed_subtests": 7200,
+      "full_failures": 0,
+      "full_errors": 0,
+      "full_product_installs": 111,
+      "typing_installs": 1,
+      "full_profiles": 151,
+      "sdist_tests": 98475,
+      "sdist_passed": 98414,
+      "sdist_skipped": 61,
+      "sdist_passed_cases": 98270,
+      "sdist_passed_subtests": 144,
+      "sdist_failures": 0,
+      "sdist_errors": 0,
+      "sdist_product_installs": 3,
+      "sdist_profiles": 3,
+      "oracle": {
+        "tests": 38942,
+        "passed": 38905,
+        "passed_cases": 38857,
+        "passed_subtests": 48,
+        "skipped": 37,
+        "failures": 0,
+        "errors": 0
+      }
+    },
+    "runtime_cache": {
+      "no_restore_observed": 16,
+      "miss": 5,
+      "hit": 11
+    },
+    "timing": {
+      "run_started_at": "2026-12-30T03:38:12Z",
+      "updated_at": "2026-12-30T06:39:23Z",
+      "api_interval_seconds": 10871.0,
+      "reported_elapsed_seconds": 10892,
+      "last_job_completed_at": "2026-12-30T06:39:22Z",
+      "successful_span_seconds": 10867,
+      "job_seconds": 93981.0,
+      "job_minutes": 1566.35,
+      "other_job_seconds": {
+        "verify / Select approved native matrix": 17.0,
+        "verify / Rust quality": 1287.0,
+        "verify / Build canonical source distribution": 34.0,
+        "verify / Independent sdist / linux-musl-arm64 / 3.15": 1290.0,
+        "verify / Independent sdist / macos-arm64 / 3.13": 910.0,
+        "verify / Frozen-upstream comparisons / 3.13.17 / NumPy 2.5.3": 361.0,
+        "verify / Independent sdist / macos-arm64 / 3.14t": 1109.0,
+        "Verify complete native wheel and sdist bundle": 70.0
+      },
+      "platforms": {
+        "linux-arm64": {
+          "span_seconds": 4579,
+          "job_seconds": {
+            "CPython 3.13-3.15": 4579.0,
+            "CPython 3.15t": 2375.0,
+            "CPython 3.14t": 988.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1587,
+              "verification_seconds": 1005.969487,
+              "profile_seconds": {
+                "core": 173.289,
+                "core-polars": 206.715,
+                "pd2": 296.174,
+                "pd3": 288.287
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1500,
+              "verification_seconds": 1087.579907,
+              "profile_seconds": {
+                "core": 183.693,
+                "core-polars": 227.99,
+                "pd2": 315.909,
+                "pd3": 316.142
+              }
+            },
+            "cp314t": {
+              "cache": "hit",
+              "step_seconds": 604,
+              "verification_seconds": 597.503731,
+              "profile_seconds": {
+                "core": 148.942,
+                "core-polars": 178.586,
+                "pd3": 241.387
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1470,
+              "verification_seconds": 1071.053851,
+              "profile_seconds": {
+                "core": 181.344,
+                "core-polars": 222.976,
+                "latest": 316.103,
+                "pd3": 308.954
+              }
+            },
+            "cp315t": {
+              "cache": "miss",
+              "step_seconds": 873,
+              "verification_seconds": 866.600332,
+              "profile_seconds": {
+                "core": 148.715,
+                "core-polars": 179.42,
+                "latest": 248.976,
+                "pd3": 248.25
+              }
+            }
+          }
+        },
+        "linux-musl-arm64": {
+          "span_seconds": 5402,
+          "job_seconds": {
+            "CPython 3.13-3.15": 4113.0,
+            "CPython 3.14t": 1938.0,
+            "CPython 3.15t": 2452.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1424,
+              "verification_seconds": 788.313794,
+              "profile_seconds": {
+                "core": 139.616,
+                "core-polars": 161.743,
+                "pd2": 225.154,
+                "pd3": 225.692
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1346,
+              "verification_seconds": 863.464156,
+              "profile_seconds": {
+                "core": 150.619,
+                "core-polars": 181.967,
+                "pd2": 248.365,
+                "pd3": 242.807
+              }
+            },
+            "cp314t": {
+              "cache": "hit",
+              "step_seconds": 888,
+              "verification_seconds": 884.345677,
+              "profile_seconds": {
+                "core": 208.225,
+                "core-polars": 262.984,
+                "pd3": 375.498
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1325,
+              "verification_seconds": 846.908613,
+              "profile_seconds": {
+                "core": 145.825,
+                "core-polars": 176.087,
+                "latest": 244.612,
+                "pd3": 240.62
+              }
+            },
+            "cp315t": {
+              "cache": "hit",
+              "step_seconds": 1337,
+              "verification_seconds": 1332.561027,
+              "profile_seconds": {
+                "core": 215.812,
+                "core-polars": 276.459,
+                "latest": 388.565,
+                "pd3": 395.452
+              }
+            }
+          }
+        },
+        "linux-musl-x86_64": {
+          "span_seconds": 7312,
+          "job_seconds": {
+            "CPython 3.13-3.15": 7312.0,
+            "CPython 3.14t": 1581.0,
+            "CPython 3.15t": 1802.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2558,
+              "verification_seconds": 1450.963489,
+              "profile_seconds": {
+                "core": 247.584,
+                "core-polars": 306.92,
+                "pd2": 411.641,
+                "pd3": 417.383
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2395,
+              "verification_seconds": 1608.414222,
+              "profile_seconds": {
+                "core": 264.695,
+                "core-polars": 334.204,
+                "pd2": 467.081,
+                "pd3": 469.509
+              }
+            },
+            "cp314t": {
+              "cache": "hit",
+              "step_seconds": 743,
+              "verification_seconds": 727.68267,
+              "profile_seconds": {
+                "core": 173.638,
+                "core-polars": 216.188,
+                "pd3": 305.902
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2336,
+              "verification_seconds": 1557.926242,
+              "profile_seconds": {
+                "core": 261.25,
+                "core-polars": 324.848,
+                "latest": 453.146,
+                "pd3": 449.433
+              }
+            },
+            "cp315t": {
+              "cache": "hit",
+              "step_seconds": 1026,
+              "verification_seconds": 1024.274865,
+              "profile_seconds": {
+                "core": 173.846,
+                "core-polars": 214.866,
+                "latest": 291.161,
+                "pd3": 291.721
+              }
+            }
+          }
+        },
+        "linux-x86_64": {
+          "span_seconds": 3442,
+          "job_seconds": {
+            "CPython 3.13-3.15": 3442.0,
+            "CPython 3.14t": 1286.0,
+            "CPython 3.15t": 1343.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1229,
+              "verification_seconds": 778.943025,
+              "profile_seconds": {
+                "arrow": 0.901,
+                "core": 137.537,
+                "core-polars": 165.499,
+                "pd2": 217.872,
+                "pd3": 215.307
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1100,
+              "verification_seconds": 799.284963,
+              "profile_seconds": {
+                "core": 141.74,
+                "core-polars": 168.438,
+                "pd2": 228.314,
+                "pd3": 227.7
+              }
+            },
+            "cp314t": {
+              "cache": "hit",
+              "step_seconds": 783,
+              "verification_seconds": 774.413078,
+              "profile_seconds": {
+                "core": 188.582,
+                "core-polars": 232.555,
+                "pd3": 319.718
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1093,
+              "verification_seconds": 796.788804,
+              "profile_seconds": {
+                "core": 135.668,
+                "core-polars": 166.22,
+                "latest": 236.823,
+                "pd3": 227.55
+              }
+            },
+            "cp315t": {
+              "cache": "hit",
+              "step_seconds": 911,
+              "verification_seconds": 902.004063,
+              "profile_seconds": {
+                "core": 146.959,
+                "core-polars": 181.716,
+                "latest": 268.022,
+                "pd3": 262.117
+              }
+            }
+          }
+        },
+        "macos-arm64": {
+          "span_seconds": 7651,
+          "job_seconds": {
+            "CPython 3.14t": 3293.0,
+            "CPython 3.15t": 1762.0,
+            "CPython 3.13-3.15": 4337.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1614,
+              "verification_seconds": 863.151251,
+              "profile_seconds": {
+                "core": 129.668,
+                "core-polars": 159.393,
+                "pd2": 226.7,
+                "pd3": 214.56
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1346,
+              "verification_seconds": 792.540919,
+              "profile_seconds": {
+                "core": 129.558,
+                "core-polars": 142.321,
+                "pd2": 240.613,
+                "pd3": 244.411
+              }
+            },
+            "cp314t": {
+              "cache": "miss",
+              "step_seconds": 576,
+              "verification_seconds": 575.986486,
+              "profile_seconds": {
+                "core": 140.659,
+                "core-polars": 173.437,
+                "pd3": 235.939
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1268,
+              "verification_seconds": 806.637455,
+              "profile_seconds": {
+                "core": 140.556,
+                "core-polars": 163.471,
+                "latest": 227.333,
+                "pd3": 236.114
+              }
+            },
+            "cp315t": {
+              "cache": "hit",
+              "step_seconds": 898,
+              "verification_seconds": 897.698353,
+              "profile_seconds": {
+                "core": 146.483,
+                "core-polars": 179.134,
+                "latest": 253.961,
+                "pd3": 270.699
+              }
+            }
+          }
+        },
+        "macos-x86_64": {
+          "span_seconds": 8678,
+          "job_seconds": {
+            "CPython 3.13-3.15": 8678.0,
+            "CPython 3.15t": 8137.0,
+            "CPython 3.14t": 7210.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 3085,
+              "verification_seconds": 1757.67557,
+              "profile_seconds": {
+                "core": 271.891,
+                "core-polars": 399.247,
+                "pd2": 519.453,
+                "pd3": 484.997
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2855,
+              "verification_seconds": 1832.700725,
+              "profile_seconds": {
+                "core": 265.893,
+                "core-polars": 373.047,
+                "pd2": 554.58,
+                "pd3": 552.37
+              }
+            },
+            "cp314t": {
+              "cache": "miss",
+              "step_seconds": 1344,
+              "verification_seconds": 1343.014237,
+              "profile_seconds": {
+                "core": 263.058,
+                "core-polars": 371.231,
+                "pd3": 639.679
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2556,
+              "verification_seconds": 1799.891572,
+              "profile_seconds": {
+                "core": 259.283,
+                "core-polars": 379.44,
+                "latest": 545.542,
+                "pd3": 524.005
+              }
+            },
+            "cp315t": {
+              "cache": "miss",
+              "step_seconds": 2122,
+              "verification_seconds": 2121.715953,
+              "profile_seconds": {
+                "core": 279.932,
+                "core-polars": 400.622,
+                "latest": 705.583,
+                "pd3": 634.887
+              }
+            }
+          }
+        },
+        "windows-arm64": {
+          "span_seconds": 5931,
+          "job_seconds": {
+            "CPython 3.13-3.15": 5931.0,
+            "CPython 3.15t": 3629.0,
+            "CPython 3.14t": 2051.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1926,
+              "verification_seconds": 1021.881735,
+              "profile_seconds": {
+                "core": 245.375,
+                "core-polars": 310.06,
+                "pd3": 427.634
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 1693,
+              "verification_seconds": 1070.514958,
+              "profile_seconds": {
+                "core": 255.145,
+                "core-polars": 323.766,
+                "pd3": 452.555
+              }
+            },
+            "cp314t": {
+              "cache": "hit",
+              "step_seconds": 1057,
+              "verification_seconds": 1056.274092,
+              "profile_seconds": {
+                "core": 251.37,
+                "core-polars": 315.404,
+                "pd3": 451.211
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2121,
+              "verification_seconds": 1502.905822,
+              "profile_seconds": {
+                "core": 247.448,
+                "core-polars": 317.218,
+                "latest": 438.686,
+                "pd3": 437.355
+              }
+            },
+            "cp315t": {
+              "cache": "miss",
+              "step_seconds": 1105,
+              "verification_seconds": 1104.427453,
+              "profile_seconds": {
+                "core": 188.929,
+                "core-polars": 231.311,
+                "latest": 327.808,
+                "pd3": 317.783
+              }
+            }
+          }
+        },
+        "windows-x86_64": {
+          "span_seconds": 6801,
+          "job_seconds": {
+            "CPython 3.13-3.15": 6801.0,
+            "CPython 3.15t": 1753.0,
+            "CPython 3.14t": 2110.0
+          },
+          "abis": {
+            "cp313": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2380,
+              "verification_seconds": 1447.786605,
+              "profile_seconds": {
+                "core": 241.837,
+                "core-polars": 302.889,
+                "pd2": 427.092,
+                "pd3": 418.289
+              }
+            },
+            "cp314": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2190,
+              "verification_seconds": 1523.359279,
+              "profile_seconds": {
+                "core": 263.382,
+                "core-polars": 323.799,
+                "pd2": 436.032,
+                "pd3": 441.268
+              }
+            },
+            "cp314t": {
+              "cache": "hit",
+              "step_seconds": 1078,
+              "verification_seconds": 1078.38037,
+              "profile_seconds": {
+                "core": 258.228,
+                "core-polars": 323.401,
+                "pd3": 456.946
+              }
+            },
+            "cp315": {
+              "cache": "no_restore_observed",
+              "step_seconds": 2109,
+              "verification_seconds": 1448.937245,
+              "profile_seconds": {
+                "core": 250.456,
+                "core-polars": 301.581,
+                "latest": 422.37,
+                "pd3": 420.459
+              }
+            },
+            "cp315t": {
+              "cache": "hit",
+              "step_seconds": 1066,
+              "verification_seconds": 1065.940137,
+              "profile_seconds": {
+                "core": 192.683,
+                "core-polars": 210.336,
+                "latest": 297.06,
+                "pd3": 322.462
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "local_official_wheel_platform": "macos-arm64",
+  "local_official_wheel_checks": {
+    "cp313": {
+      "wheel": "rstimes-2.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+      "wheel_sha256": "6cd19f17fd3fad95c9595f2740a2c16192d01b4923b3d2ef97d4495b6cf63292",
+      "native_sha256": "3b56d8183952f898d81bf2f24b6a885d43f9a138c7af09e0eb32217dd6a2b78d",
+      "gil": [
+        true,
+        true,
+        true
+      ],
+      "smoke": [
+        "2024-02-29T00:00:00",
+        "2024-02-29T12:34:56"
+      ]
+    },
+    "cp314": {
+      "wheel": "rstimes-2.0.0-cp314-cp314-macosx_11_0_arm64.whl",
+      "wheel_sha256": "3e41e2fb65706f85152ec58674ef183d6f8d1e22b028ed8ef514e011ad12cf3b",
+      "native_sha256": "d8fa035860e95f8b2a913bfb91cd57319f12a5c86fcd0698ac5669c575064078",
+      "gil": [
+        true,
+        true,
+        true
+      ],
+      "smoke": [
+        "2024-02-29T00:00:00",
+        "2024-02-29T12:34:56"
+      ]
+    },
+    "cp314t": {
+      "wheel": "rstimes-2.0.0-cp314-cp314t-macosx_11_0_arm64.whl",
+      "wheel_sha256": "6c2e5321ba4563ec73fe9b8ee90f0d14a932dfd97f26d59bd37f2fb48b591cae",
+      "native_sha256": "569ed4a0aa9105b4473944c484496d64ca5d72830cc5e8400fb4f5e4463b96e3",
+      "gil": [
+        false,
+        false,
+        false
+      ],
+      "smoke": [
+        "2024-02-29T00:00:00",
+        "2024-02-29T12:34:56"
+      ]
+    },
+    "cp315": {
+      "wheel": "rstimes-2.0.0-cp315-cp315-macosx_11_0_arm64.whl",
+      "wheel_sha256": "59e423e48d031291c8534bdae48757d516e95e572a37261c1ff0b954b3ede8fb",
+      "native_sha256": "151029fc41f92409b5c7754522ae494df4278e71a0bfb0a09424dcf70bd3e7cd",
+      "gil": [
+        true,
+        true,
+        true
+      ],
+      "smoke": [
+        "2024-02-29T00:00:00",
+        "2024-02-29T12:34:56"
+      ]
+    },
+    "cp315t": {
+      "wheel": "rstimes-2.0.0-cp315-cp315t-macosx_11_0_arm64.whl",
+      "wheel_sha256": "9c339ee44818ad36e0450dbe969f2d633475b744a2e604262c55cdbc855689d0",
+      "native_sha256": "ffed827e49679feb09097dfee29d15938137b07e3041aef9b41469edd7b16d96",
+      "gil": [
+        false,
+        false,
+        false
+      ],
+      "smoke": [
+        "2024-02-29T00:00:00",
+        "2024-02-29T12:34:56"
+      ]
+    }
+  },
+  "publication": {
+    "publish": {
+      "run_id": 52715264774,
+      "attempt": 1,
+      "jobs_succeeded": 3,
+      "jobs_total": 3,
+      "wall_seconds": 924.0,
+      "job_seconds": {
+        "Resolve the already tested CI bundle": 48,
+        "Publish verified files to GitHub": 95,
+        "Publish the same verified files with OIDC": 128
+      },
+      "job_minutes": 4.52,
+      "span_seconds": 653
+    },
+    "github_release": {
+      "id": 503663733,
+      "tag_name": "v2.0.0",
+      "target_commitish": "f9ce5da29dbaf235de0ef657b0266739ddf295c6",
+      "draft": false,
+      "prerelease": false,
+      "published_at": "2026-12-30T08:58:41Z",
+      "assets": 43,
+      "body_sha256": "d01a18d4f9ef6feae659b811038dc37775f1580ad35dea0998f91dd0d79f3aa1",
+      "body_matches_git": true,
+      "matching_asset_digests": 43,
+      "body_path": "docs/releases/v2.0.0.md"
+    },
+    "pypi": {
+      "files": 41,
+      "yanked": 0,
+      "exact_matches": 41,
+      "project": "rsTimes",
+      "version": "2.0.0",
+      "pep740_independently_verified": false,
+      "sigstore_chain_independently_verified": false,
+      "sdist": {
+        "filename": "rstimes-2.0.0.tar.gz",
+        "sha256": "ffddbe05d74070107c92fabc63e09385190d74ea4e68c0452b617480702dc3ed",
+        "size": 1093207,
+        "production_inputs_checked": 218,
+        "sources": [
+          "GitHub Release",
+          "PyPI"
+        ],
+        "byte_equal": true,
+        "excluded_paths": 0,
+        "distribution_manifest_exit": 0
+      }
+    },
+    "verify_published": {
+      "run_id": 52717636193,
+      "attempt1": {
+        "success": 24,
+        "cancelled": 1,
+        "conclusion": "failure"
+      },
+      "result": "ALL_GREEN",
+      "carried_over_success_count": 24,
+      "executed_in_final_attempt_count": 1,
+      "free_threaded_gil_off": 16,
+      "junit": {
+        "passed_cases": 1331352,
+        "passed_subtests": 3840,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 8248,
+        "tests": 1343440,
+        "testcase_nodes": 1339600,
+        "xml": 120
+      },
+      "timing": {
+        "unit": "seconds",
+        "jobs": [
+          {
+            "name": "PyPI install / linux-arm64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 608.0
+          },
+          {
+            "name": "PyPI install / linux-arm64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 645.0
+          },
+          {
+            "name": "PyPI install / linux-arm64 / gil",
+            "origin_attempt": 1,
+            "seconds": 1079.0
+          },
+          {
+            "name": "PyPI install / linux-musl-arm64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 602.0
+          },
+          {
+            "name": "PyPI install / linux-musl-arm64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 597.0
+          },
+          {
+            "name": "PyPI install / linux-musl-arm64 / gil",
+            "origin_attempt": 1,
+            "seconds": 1149.0
+          },
+          {
+            "name": "PyPI install / linux-musl-x86_64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 700.0
+          },
+          {
+            "name": "PyPI install / linux-musl-x86_64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 656.0
+          },
+          {
+            "name": "PyPI install / linux-musl-x86_64 / gil",
+            "origin_attempt": 1,
+            "seconds": 1678.0
+          },
+          {
+            "name": "PyPI install / linux-x86_64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 646.0
+          },
+          {
+            "name": "PyPI install / linux-x86_64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 682.0
+          },
+          {
+            "name": "PyPI install / linux-x86_64 / gil",
+            "origin_attempt": 1,
+            "seconds": 1188.0
+          },
+          {
+            "name": "PyPI install / macos-arm64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 461.0
+          },
+          {
+            "name": "PyPI install / macos-arm64 / 3.15t",
+            "origin_attempt": 2,
+            "seconds": 487.0
+          },
+          {
+            "name": "PyPI install / macos-arm64 / gil",
+            "origin_attempt": 1,
+            "seconds": 1178.0
+          },
+          {
+            "name": "PyPI install / macos-x86_64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 1082.0
+          },
+          {
+            "name": "PyPI install / macos-x86_64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 1081.0
+          },
+          {
+            "name": "PyPI install / macos-x86_64 / gil",
+            "origin_attempt": 1,
+            "seconds": 2890.0
+          },
+          {
+            "name": "PyPI install / windows-arm64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 874.0
+          },
+          {
+            "name": "PyPI install / windows-arm64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 815.0
+          },
+          {
+            "name": "PyPI install / windows-arm64 / gil",
+            "origin_attempt": 1,
+            "seconds": 2082.0
+          },
+          {
+            "name": "PyPI install / windows-x86_64 / 3.14t",
+            "origin_attempt": 1,
+            "seconds": 510.0
+          },
+          {
+            "name": "PyPI install / windows-x86_64 / 3.15t",
+            "origin_attempt": 1,
+            "seconds": 513.0
+          },
+          {
+            "name": "PyPI install / windows-x86_64 / gil",
+            "origin_attempt": 1,
+            "seconds": 2050.0
+          },
+          {
+            "name": "Verify original public release identity",
+            "origin_attempt": 1,
+            "seconds": 18.0
+          }
+        ],
+        "platform_wall": {
+          "linux-arm64": 1504.0,
+          "linux-musl-arm64": 1812.0,
+          "linux-musl-x86_64": 2108.0,
+          "linux-x86_64": 1811.0,
+          "macos-arm64": 2335.0,
+          "macos-x86_64": 3003.0,
+          "windows-arm64": 2082.0,
+          "windows-x86_64": 2050.0
+        },
+        "successful_job_sum": 24271.0,
+        "successful_span": 4712.0,
+        "cancelled": {
+          "name": "PyPI install / macos-arm64 / 3.15t",
+          "id": 163155339540,
+          "runner_id": 0,
+          "runner_name": "",
+          "steps": [],
+          "started_at": "2026-12-30T09:05:52Z",
+          "completed_at": "2026-12-30T10:05:58Z",
+          "conclusion": "cancelled",
+          "seconds": 3606.0
+        },
+        "attempt1_wall": 4095.0,
+        "attempt2_wall": 492.0,
+        "verify_wall": 4715.0,
+        "publish_wall": 924.0,
+        "publish_through_verify": 5641.0,
+        "cache": "REST does not establish cache hits",
+        "job_minutes": 404.52,
+        "platforms": {
+          "linux-arm64": {
+            "cp313": {
+              "seconds": 324.269936,
+              "command_seconds": {
+                "core-pip": 0.21,
+                "core-install": 2.911,
+                "core-dependencies": 0.044,
+                "core-pip-check": 0.137,
+                "core-smoke": 0.422,
+                "core-tests": 126.306,
+                "core-polars-install": 1.469,
+                "core-polars-dependencies": 0.046,
+                "core-polars-pip-check": 0.143,
+                "core-polars-smoke": 0.499,
+                "core-polars-tests": 152.692,
+                "pd3-pip": 0.208,
+                "pd3-install": 7.136,
+                "pd3-dependencies": 0.05,
+                "pd3-pip-check": 0.142,
+                "pd3-smoke": 0.646,
+                "pd3-tests": 27.959
+              }
+            },
+            "cp314": {
+              "seconds": 353.646879,
+              "command_seconds": {
+                "core-pip": 0.217,
+                "core-install": 3.075,
+                "core-dependencies": 0.042,
+                "core-pip-check": 0.141,
+                "core-smoke": 0.448,
+                "core-tests": 138.87,
+                "core-polars-install": 1.444,
+                "core-polars-dependencies": 0.043,
+                "core-polars-pip-check": 0.146,
+                "core-polars-smoke": 0.53,
+                "core-polars-tests": 167.454,
+                "pd3-pip": 0.257,
+                "pd3-install": 7.923,
+                "pd3-dependencies": 0.047,
+                "pd3-pip-check": 0.149,
+                "pd3-smoke": 0.693,
+                "pd3-tests": 28.398
+              }
+            },
+            "cp314t": {
+              "seconds": 546.32627,
+              "command_seconds": {
+                "core-pip": 0.412,
+                "core-install": 4.912,
+                "core-dependencies": 0.089,
+                "core-pip-check": 0.284,
+                "core-smoke": 0.775,
+                "core-tests": 213.232,
+                "core-polars-install": 4.468,
+                "core-polars-dependencies": 0.086,
+                "core-polars-pip-check": 0.275,
+                "core-polars-smoke": 0.926,
+                "core-polars-tests": 265.296,
+                "pd3-pip": 0.43,
+                "pd3-install": 15.07,
+                "pd3-dependencies": 0.1,
+                "pd3-pip-check": 0.304,
+                "pd3-smoke": 1.263,
+                "pd3-tests": 32.161
+              }
+            },
+            "cp315": {
+              "seconds": 353.455697,
+              "command_seconds": {
+                "core-pip": 0.22,
+                "core-install": 3.15,
+                "core-dependencies": 0.042,
+                "core-pip-check": 0.141,
+                "core-smoke": 0.458,
+                "core-tests": 139.34,
+                "core-polars-install": 1.493,
+                "core-polars-dependencies": 0.043,
+                "core-polars-pip-check": 0.146,
+                "core-polars-smoke": 0.547,
+                "core-polars-tests": 167.703,
+                "pd3-pip": 0.215,
+                "pd3-install": 7.932,
+                "pd3-dependencies": 0.046,
+                "pd3-pip-check": 0.145,
+                "pd3-smoke": 0.684,
+                "pd3-tests": 28.129
+              }
+            },
+            "cp315t": {
+              "seconds": 577.726637,
+              "command_seconds": {
+                "core-pip": 0.392,
+                "core-install": 5.444,
+                "core-dependencies": 0.104,
+                "core-pip-check": 0.327,
+                "core-smoke": 0.867,
+                "core-tests": 223.931,
+                "core-polars-install": 4.699,
+                "core-polars-dependencies": 0.099,
+                "core-polars-pip-check": 0.348,
+                "core-polars-smoke": 1.115,
+                "core-polars-tests": 283.998,
+                "pd3-pip": 0.492,
+                "pd3-install": 16.198,
+                "pd3-dependencies": 0.096,
+                "pd3-pip-check": 0.331,
+                "pd3-smoke": 1.386,
+                "pd3-tests": 32.588
+              }
+            }
+          },
+          "linux-musl-arm64": {
+            "cp313": {
+              "seconds": 346.773279,
+              "command_seconds": {
+                "core-pip": 0.213,
+                "core-install": 3.773,
+                "core-dependencies": 0.045,
+                "core-pip-check": 0.142,
+                "core-smoke": 0.44,
+                "core-tests": 134.098,
+                "core-polars-install": 2.003,
+                "core-polars-dependencies": 0.046,
+                "core-polars-pip-check": 0.147,
+                "core-polars-smoke": 0.52,
+                "core-polars-tests": 162.566,
+                "pd3-pip": 0.221,
+                "pd3-install": 9.424,
+                "pd3-dependencies": 0.055,
+                "pd3-pip-check": 0.156,
+                "pd3-smoke": 0.677,
+                "pd3-tests": 28.138
+              }
+            },
+            "cp314": {
+              "seconds": 378.182974,
+              "command_seconds": {
+                "core-pip": 0.224,
+                "core-install": 4.27,
+                "core-dependencies": 0.045,
+                "core-pip-check": 0.152,
+                "core-smoke": 0.479,
+                "core-tests": 149.316,
+                "core-polars-install": 1.861,
+                "core-polars-dependencies": 0.045,
+                "core-polars-pip-check": 0.154,
+                "core-polars-smoke": 0.559,
+                "core-polars-tests": 176.889,
+                "pd3-pip": 0.225,
+                "pd3-install": 10.081,
+                "pd3-dependencies": 0.051,
+                "pd3-pip-check": 0.157,
+                "pd3-smoke": 0.704,
+                "pd3-tests": 28.34
+              }
+            },
+            "cp314t": {
+              "seconds": 546.367429,
+              "command_seconds": {
+                "core-pip": 0.4,
+                "core-install": 5.2,
+                "core-dependencies": 0.084,
+                "core-pip-check": 0.263,
+                "core-smoke": 0.758,
+                "core-tests": 208.159,
+                "core-polars-install": 3.897,
+                "core-polars-dependencies": 0.093,
+                "core-polars-pip-check": 0.299,
+                "core-polars-smoke": 0.965,
+                "core-polars-tests": 271.925,
+                "pd3-pip": 0.408,
+                "pd3-install": 14.272,
+                "pd3-dependencies": 0.094,
+                "pd3-pip-check": 0.289,
+                "pd3-smoke": 1.182,
+                "pd3-tests": 31.646
+              }
+            },
+            "cp315": {
+              "seconds": 373.935749,
+              "command_seconds": {
+                "core-pip": 0.227,
+                "core-install": 4.532,
+                "core-dependencies": 0.044,
+                "core-pip-check": 0.146,
+                "core-smoke": 0.48,
+                "core-tests": 146.362,
+                "core-polars-install": 1.842,
+                "core-polars-dependencies": 0.045,
+                "core-polars-pip-check": 0.152,
+                "core-polars-smoke": 0.573,
+                "core-polars-tests": 176.355,
+                "pd3-pip": 0.228,
+                "pd3-install": 9.981,
+                "pd3-dependencies": 0.049,
+                "pd3-pip-check": 0.157,
+                "pd3-smoke": 0.737,
+                "pd3-tests": 28.405
+              }
+            },
+            "cp315t": {
+              "seconds": 529.476409,
+              "command_seconds": {
+                "core-pip": 0.398,
+                "core-install": 6.653,
+                "core-dependencies": 0.077,
+                "core-pip-check": 0.269,
+                "core-smoke": 0.801,
+                "core-tests": 205.123,
+                "core-polars-install": 3.801,
+                "core-polars-dependencies": 0.082,
+                "core-polars-pip-check": 0.264,
+                "core-polars-smoke": 0.926,
+                "core-polars-tests": 258.11,
+                "pd3-pip": 0.45,
+                "pd3-install": 14.296,
+                "pd3-dependencies": 0.09,
+                "pd3-pip-check": 0.284,
+                "pd3-smoke": 1.258,
+                "pd3-tests": 31.592
+              }
+            }
+          },
+          "linux-musl-x86_64": {
+            "cp313": {
+              "seconds": 504.20955,
+              "command_seconds": {
+                "core-pip": 0.357,
+                "core-install": 5.792,
+                "core-dependencies": 0.07,
+                "core-pip-check": 0.231,
+                "core-smoke": 0.665,
+                "core-tests": 197.237,
+                "core-polars-install": 3.019,
+                "core-polars-dependencies": 0.073,
+                "core-polars-pip-check": 0.236,
+                "core-polars-smoke": 0.811,
+                "core-polars-tests": 241.751,
+                "pd3-pip": 0.326,
+                "pd3-install": 15.395,
+                "pd3-dependencies": 0.082,
+                "pd3-pip-check": 0.239,
+                "pd3-smoke": 1.006,
+                "pd3-tests": 30.414
+              }
+            },
+            "cp314": {
+              "seconds": 554.590024,
+              "command_seconds": {
+                "core-pip": 0.36,
+                "core-install": 6.608,
+                "core-dependencies": 0.073,
+                "core-pip-check": 0.247,
+                "core-smoke": 0.716,
+                "core-tests": 217.015,
+                "core-polars-install": 3.306,
+                "core-polars-dependencies": 0.074,
+                "core-polars-pip-check": 0.264,
+                "core-polars-smoke": 0.93,
+                "core-polars-tests": 268.536,
+                "pd3-pip": 0.373,
+                "pd3-install": 16.257,
+                "pd3-dependencies": 0.083,
+                "pd3-pip-check": 0.261,
+                "pd3-smoke": 1.135,
+                "pd3-tests": 31.115
+              }
+            },
+            "cp314t": {
+              "seconds": 635.220719,
+              "command_seconds": {
+                "core-pip": 0.467,
+                "core-install": 6.69,
+                "core-dependencies": 0.091,
+                "core-pip-check": 0.291,
+                "core-smoke": 0.941,
+                "core-tests": 250.88,
+                "core-polars-install": 4.893,
+                "core-polars-dependencies": 0.097,
+                "core-polars-pip-check": 0.311,
+                "core-polars-smoke": 1.131,
+                "core-polars-tests": 308.848,
+                "pd3-pip": 0.439,
+                "pd3-install": 17.964,
+                "pd3-dependencies": 0.098,
+                "pd3-pip-check": 0.315,
+                "pd3-smoke": 1.361,
+                "pd3-tests": 32.784
+              }
+            },
+            "cp315": {
+              "seconds": 545.19289,
+              "command_seconds": {
+                "core-pip": 0.357,
+                "core-install": 6.01,
+                "core-dependencies": 0.069,
+                "core-pip-check": 0.258,
+                "core-smoke": 0.727,
+                "core-tests": 213.254,
+                "core-polars-install": 6.404,
+                "core-polars-dependencies": 0.07,
+                "core-polars-pip-check": 0.257,
+                "core-polars-smoke": 0.861,
+                "core-polars-tests": 258.962,
+                "pd3-pip": 0.363,
+                "pd3-install": 18.828,
+                "pd3-dependencies": 0.081,
+                "pd3-pip-check": 0.268,
+                "pd3-smoke": 1.23,
+                "pd3-tests": 31.198
+              }
+            },
+            "cp315t": {
+              "seconds": 578.734862,
+              "command_seconds": {
+                "core-pip": 0.418,
+                "core-install": 6.654,
+                "core-dependencies": 0.081,
+                "core-pip-check": 0.271,
+                "core-smoke": 0.842,
+                "core-tests": 224.658,
+                "core-polars-install": 5.386,
+                "core-polars-dependencies": 0.085,
+                "core-polars-pip-check": 0.278,
+                "core-polars-smoke": 1.015,
+                "core-polars-tests": 280.805,
+                "pd3-pip": 0.397,
+                "pd3-install": 17.749,
+                "pd3-dependencies": 0.091,
+                "pd3-pip-check": 0.296,
+                "pd3-smoke": 1.355,
+                "pd3-tests": 32.428
+              }
+            }
+          },
+          "linux-x86_64": {
+            "cp313": {
+              "seconds": 366.299237,
+              "command_seconds": {
+                "core-pip": 0.246,
+                "core-install": 3.291,
+                "core-dependencies": 0.052,
+                "core-pip-check": 0.162,
+                "core-smoke": 0.503,
+                "core-tests": 142.658,
+                "core-polars-install": 1.865,
+                "core-polars-dependencies": 0.052,
+                "core-polars-pip-check": 0.162,
+                "core-polars-smoke": 0.585,
+                "core-polars-tests": 174.543,
+                "pd3-pip": 0.249,
+                "pd3-install": 8.507,
+                "pd3-dependencies": 0.057,
+                "pd3-pip-check": 0.173,
+                "pd3-smoke": 0.755,
+                "pd3-tests": 28.646
+              }
+            },
+            "cp314": {
+              "seconds": 391.019701,
+              "command_seconds": {
+                "core-pip": 0.244,
+                "core-install": 3.622,
+                "core-dependencies": 0.05,
+                "core-pip-check": 0.167,
+                "core-smoke": 0.528,
+                "core-tests": 150.105,
+                "core-polars-install": 1.846,
+                "core-polars-dependencies": 0.051,
+                "core-polars-pip-check": 0.168,
+                "core-polars-smoke": 0.623,
+                "core-polars-tests": 189.581,
+                "pd3-pip": 0.252,
+                "pd3-install": 9.313,
+                "pd3-dependencies": 0.056,
+                "pd3-pip-check": 0.176,
+                "pd3-smoke": 0.813,
+                "pd3-tests": 28.979
+              }
+            },
+            "cp314t": {
+              "seconds": 585.14401,
+              "command_seconds": {
+                "core-pip": 0.406,
+                "core-install": 5.581,
+                "core-dependencies": 0.092,
+                "core-pip-check": 0.276,
+                "core-smoke": 0.875,
+                "core-tests": 233.693,
+                "core-polars-install": 5.079,
+                "core-polars-dependencies": 0.096,
+                "core-polars-pip-check": 0.295,
+                "core-polars-smoke": 1.033,
+                "core-polars-tests": 283.515,
+                "pd3-pip": 0.408,
+                "pd3-install": 16.766,
+                "pd3-dependencies": 0.096,
+                "pd3-pip-check": 0.29,
+                "pd3-smoke": 1.307,
+                "pd3-tests": 28.065
+              }
+            },
+            "cp315": {
+              "seconds": 379.955089,
+              "command_seconds": {
+                "core-pip": 0.246,
+                "core-install": 3.668,
+                "core-dependencies": 0.048,
+                "core-pip-check": 0.176,
+                "core-smoke": 0.534,
+                "core-tests": 150.892,
+                "core-polars-install": 1.759,
+                "core-polars-dependencies": 0.05,
+                "core-polars-pip-check": 0.162,
+                "core-polars-smoke": 0.624,
+                "core-polars-tests": 182.429,
+                "pd3-pip": 0.256,
+                "pd3-install": 9.625,
+                "pd3-dependencies": 0.053,
+                "pd3-pip-check": 0.171,
+                "pd3-smoke": 0.822,
+                "pd3-tests": 24.924
+              }
+            },
+            "cp315t": {
+              "seconds": 618.744218,
+              "command_seconds": {
+                "core-pip": 0.457,
+                "core-install": 5.792,
+                "core-dependencies": 0.09,
+                "core-pip-check": 0.295,
+                "core-smoke": 0.933,
+                "core-tests": 242.811,
+                "core-polars-install": 5.235,
+                "core-polars-dependencies": 0.097,
+                "core-polars-pip-check": 0.328,
+                "core-polars-smoke": 1.16,
+                "core-polars-tests": 307.714,
+                "pd3-pip": 0.458,
+                "pd3-install": 17.184,
+                "pd3-dependencies": 0.103,
+                "pd3-pip-check": 0.306,
+                "pd3-smoke": 1.386,
+                "pd3-tests": 28.421
+              }
+            }
+          },
+          "macos-arm64": {
+            "cp313": {
+              "seconds": 380.269978,
+              "command_seconds": {
+                "core-pip": 0.777,
+                "core-install": 3.66,
+                "core-dependencies": 0.064,
+                "core-pip-check": 0.176,
+                "core-smoke": 0.477,
+                "core-tests": 138.182,
+                "core-polars-install": 2.994,
+                "core-polars-dependencies": 0.113,
+                "core-polars-pip-check": 0.247,
+                "core-polars-smoke": 0.7,
+                "core-polars-tests": 185.932,
+                "pd3-pip": 0.841,
+                "pd3-install": 9.757,
+                "pd3-dependencies": 0.115,
+                "pd3-pip-check": 0.218,
+                "pd3-smoke": 0.917,
+                "pd3-tests": 30.105
+              }
+            },
+            "cp314": {
+              "seconds": 355.704519,
+              "command_seconds": {
+                "core-pip": 0.949,
+                "core-install": 4.871,
+                "core-dependencies": 0.071,
+                "core-pip-check": 0.222,
+                "core-smoke": 0.562,
+                "core-tests": 135.483,
+                "core-polars-install": 2.148,
+                "core-polars-dependencies": 0.075,
+                "core-polars-pip-check": 0.269,
+                "core-polars-smoke": 0.639,
+                "core-polars-tests": 161.95,
+                "pd3-pip": 0.805,
+                "pd3-install": 9.823,
+                "pd3-dependencies": 0.091,
+                "pd3-pip-check": 0.249,
+                "pd3-smoke": 0.987,
+                "pd3-tests": 30.363
+              }
+            },
+            "cp314t": {
+              "seconds": 399.426589,
+              "command_seconds": {
+                "core-pip": 0.909,
+                "core-install": 5.754,
+                "core-dependencies": 0.113,
+                "core-pip-check": 0.324,
+                "core-smoke": 0.622,
+                "core-tests": 145.303,
+                "core-polars-install": 2.616,
+                "core-polars-dependencies": 0.083,
+                "core-polars-pip-check": 0.37,
+                "core-polars-smoke": 0.736,
+                "core-polars-tests": 193.746,
+                "pd3-pip": 0.896,
+                "pd3-install": 9.599,
+                "pd3-dependencies": 0.082,
+                "pd3-pip-check": 0.229,
+                "pd3-smoke": 0.768,
+                "pd3-tests": 31.092
+              }
+            },
+            "cp315": {
+              "seconds": 342.348772,
+              "command_seconds": {
+                "core-pip": 0.859,
+                "core-install": 4.454,
+                "core-dependencies": 0.072,
+                "core-pip-check": 0.197,
+                "core-smoke": 0.551,
+                "core-tests": 129.591,
+                "core-polars-install": 2.253,
+                "core-polars-dependencies": 0.085,
+                "core-polars-pip-check": 0.224,
+                "core-polars-smoke": 0.68,
+                "core-polars-tests": 157.18,
+                "pd3-pip": 0.834,
+                "pd3-install": 9.4,
+                "pd3-dependencies": 0.113,
+                "pd3-pip-check": 0.245,
+                "pd3-smoke": 0.915,
+                "pd3-tests": 30.028
+              }
+            },
+            "cp315t": {
+              "seconds": 414.105655,
+              "command_seconds": {
+                "core-pip": 0.962,
+                "core-install": 4.699,
+                "core-dependencies": 0.083,
+                "core-pip-check": 0.259,
+                "core-smoke": 0.63,
+                "core-tests": 161.036,
+                "core-polars-install": 2.339,
+                "core-polars-dependencies": 0.105,
+                "core-polars-pip-check": 0.419,
+                "core-polars-smoke": 0.741,
+                "core-polars-tests": 193.838,
+                "pd3-pip": 0.863,
+                "pd3-install": 10.784,
+                "pd3-dependencies": 0.079,
+                "pd3-pip-check": 0.23,
+                "pd3-smoke": 1.039,
+                "pd3-tests": 30.471
+              }
+            }
+          },
+          "macos-x86_64": {
+            "cp313": {
+              "seconds": 948.171478,
+              "command_seconds": {
+                "core-pip": 1.42,
+                "core-install": 12.194,
+                "core-dependencies": 0.191,
+                "core-pip-check": 0.548,
+                "core-smoke": 2.082,
+                "core-tests": 422.409,
+                "core-polars-install": 5.371,
+                "core-polars-dependencies": 0.181,
+                "core-polars-pip-check": 0.443,
+                "core-polars-smoke": 2.125,
+                "core-polars-tests": 426.007,
+                "pd3-pip": 1.328,
+                "pd3-install": 22.662,
+                "pd3-dependencies": 0.233,
+                "pd3-pip-check": 0.382,
+                "pd3-smoke": 2.11,
+                "pd3-tests": 34.874
+              }
+            },
+            "cp314": {
+              "seconds": 853.612548,
+              "command_seconds": {
+                "core-pip": 1.234,
+                "core-install": 11.19,
+                "core-dependencies": 0.152,
+                "core-pip-check": 0.483,
+                "core-smoke": 1.528,
+                "core-tests": 347.014,
+                "core-polars-install": 4.758,
+                "core-polars-dependencies": 0.153,
+                "core-polars-pip-check": 0.485,
+                "core-polars-smoke": 1.794,
+                "core-polars-tests": 399.626,
+                "pd3-pip": 1.401,
+                "pd3-install": 27.501,
+                "pd3-dependencies": 0.581,
+                "pd3-pip-check": 0.882,
+                "pd3-smoke": 5.382,
+                "pd3-tests": 35.725
+              }
+            },
+            "cp314t": {
+              "seconds": 951.553139,
+              "command_seconds": {
+                "core-pip": 1.248,
+                "core-install": 13.453,
+                "core-dependencies": 0.156,
+                "core-pip-check": 0.459,
+                "core-smoke": 1.473,
+                "core-tests": 332.55,
+                "core-polars-install": 3.406,
+                "core-polars-dependencies": 0.135,
+                "core-polars-pip-check": 0.427,
+                "core-polars-smoke": 1.719,
+                "core-polars-tests": 488.289,
+                "pd3-pip": 1.978,
+                "pd3-install": 36.473,
+                "pd3-dependencies": 0.234,
+                "pd3-pip-check": 0.672,
+                "pd3-smoke": 3.318,
+                "pd3-tests": 44.157
+              }
+            },
+            "cp315": {
+              "seconds": 824.681099,
+              "command_seconds": {
+                "core-pip": 1.142,
+                "core-install": 9.841,
+                "core-dependencies": 0.131,
+                "core-pip-check": 0.417,
+                "core-smoke": 1.584,
+                "core-tests": 328.655,
+                "core-polars-install": 5.187,
+                "core-polars-dependencies": 0.146,
+                "core-polars-pip-check": 0.682,
+                "core-polars-smoke": 1.77,
+                "core-polars-tests": 403.113,
+                "pd3-pip": 1.104,
+                "pd3-install": 23.662,
+                "pd3-dependencies": 0.148,
+                "pd3-pip-check": 0.499,
+                "pd3-smoke": 2.493,
+                "pd3-tests": 35.324
+              }
+            },
+            "cp315t": {
+              "seconds": 959.064381,
+              "command_seconds": {
+                "core-pip": 1.222,
+                "core-install": 13.975,
+                "core-dependencies": 0.193,
+                "core-pip-check": 0.605,
+                "core-smoke": 1.617,
+                "core-tests": 372.767,
+                "core-polars-install": 5.035,
+                "core-polars-dependencies": 0.141,
+                "core-polars-pip-check": 0.445,
+                "core-polars-smoke": 1.732,
+                "core-polars-tests": 482.949,
+                "pd3-pip": 1.449,
+                "pd3-install": 25.62,
+                "pd3-dependencies": 0.16,
+                "pd3-pip-check": 0.488,
+                "pd3-smoke": 2.281,
+                "pd3-tests": 37.153
+              }
+            }
+          },
+          "windows-arm64": {
+            "cp313": {
+              "seconds": 621.437345,
+              "command_seconds": {
+                "core-pip": 1.151,
+                "core-install": 7.042,
+                "core-dependencies": 0.123,
+                "core-pip-check": 0.366,
+                "core-smoke": 1.008,
+                "core-tests": 245.595,
+                "core-polars-install": 7.402,
+                "core-polars-dependencies": 0.13,
+                "core-polars-pip-check": 0.388,
+                "core-polars-smoke": 1.396,
+                "core-polars-tests": 296.642,
+                "pd3-pip": 1.038,
+                "pd3-install": 17.623,
+                "pd3-dependencies": 0.126,
+                "pd3-pip-check": 0.381,
+                "pd3-smoke": 1.631,
+                "pd3-tests": 32.513
+              }
+            },
+            "cp314": {
+              "seconds": 637.353282,
+              "command_seconds": {
+                "core-pip": 1.391,
+                "core-install": 6.663,
+                "core-dependencies": 0.117,
+                "core-pip-check": 0.366,
+                "core-smoke": 0.998,
+                "core-tests": 250.251,
+                "core-polars-install": 2.968,
+                "core-polars-dependencies": 0.122,
+                "core-polars-pip-check": 0.361,
+                "core-polars-smoke": 1.403,
+                "core-polars-tests": 314.551,
+                "pd3-pip": 1.067,
+                "pd3-install": 14.132,
+                "pd3-dependencies": 0.129,
+                "pd3-pip-check": 0.4,
+                "pd3-smoke": 1.691,
+                "pd3-tests": 33.247
+              }
+            },
+            "cp314t": {
+              "seconds": 722.399634,
+              "command_seconds": {
+                "core-pip": 1.15,
+                "core-install": 7.011,
+                "core-dependencies": 0.125,
+                "core-pip-check": 0.407,
+                "core-smoke": 1.098,
+                "core-tests": 292.522,
+                "core-polars-install": 2.837,
+                "core-polars-dependencies": 0.14,
+                "core-polars-pip-check": 0.421,
+                "core-polars-smoke": 1.675,
+                "core-polars-tests": 356.223,
+                "pd3-pip": 1.458,
+                "pd3-install": 15.837,
+                "pd3-dependencies": 0.142,
+                "pd3-pip-check": 0.43,
+                "pd3-smoke": 1.885,
+                "pd3-tests": 30.764
+              }
+            },
+            "cp315": {
+              "seconds": 632.344419,
+              "command_seconds": {
+                "core-pip": 1.558,
+                "core-install": 5.811,
+                "core-dependencies": 0.119,
+                "core-pip-check": 0.371,
+                "core-smoke": 1.01,
+                "core-tests": 249.13,
+                "core-polars-install": 2.938,
+                "core-polars-dependencies": 0.123,
+                "core-polars-pip-check": 0.378,
+                "core-polars-smoke": 1.397,
+                "core-polars-tests": 311.231,
+                "pd3-pip": 1.488,
+                "pd3-install": 15.317,
+                "pd3-dependencies": 0.124,
+                "pd3-pip-check": 0.39,
+                "pd3-smoke": 1.677,
+                "pd3-tests": 33.144
+              }
+            },
+            "cp315t": {
+              "seconds": 678.178352,
+              "command_seconds": {
+                "core-pip": 1.3,
+                "core-install": 6.234,
+                "core-dependencies": 0.164,
+                "core-pip-check": 0.418,
+                "core-smoke": 1.131,
+                "core-tests": 271.97,
+                "core-polars-install": 2.649,
+                "core-polars-dependencies": 0.136,
+                "core-polars-pip-check": 0.42,
+                "core-polars-smoke": 1.641,
+                "core-polars-tests": 334.304,
+                "pd3-pip": 1.09,
+                "pd3-install": 13.892,
+                "pd3-dependencies": 0.135,
+                "pd3-pip-check": 0.417,
+                "pd3-smoke": 1.79,
+                "pd3-tests": 33.674
+              }
+            }
+          },
+          "windows-x86_64": {
+            "cp313": {
+              "seconds": 655.313539,
+              "command_seconds": {
+                "core-pip": 1.009,
+                "core-install": 6.937,
+                "core-dependencies": 0.111,
+                "core-pip-check": 0.372,
+                "core-smoke": 3.576,
+                "core-tests": 265.768,
+                "core-polars-install": 3.489,
+                "core-polars-dependencies": 0.115,
+                "core-polars-pip-check": 0.356,
+                "core-polars-smoke": 1.008,
+                "core-polars-tests": 310.896,
+                "pd3-pip": 1.054,
+                "pd3-install": 15.776,
+                "pd3-dependencies": 0.121,
+                "pd3-pip-check": 0.394,
+                "pd3-smoke": 1.48,
+                "pd3-tests": 34.504
+              }
+            },
+            "cp314": {
+              "seconds": 661.823136,
+              "command_seconds": {
+                "core-pip": 1.082,
+                "core-install": 8.488,
+                "core-dependencies": 0.119,
+                "core-pip-check": 0.412,
+                "core-smoke": 0.901,
+                "core-tests": 279.911,
+                "core-polars-install": 3.127,
+                "core-polars-dependencies": 0.103,
+                "core-polars-pip-check": 0.355,
+                "core-polars-smoke": 1.106,
+                "core-polars-tests": 307.219,
+                "pd3-pip": 0.995,
+                "pd3-install": 15.272,
+                "pd3-dependencies": 0.106,
+                "pd3-pip-check": 0.353,
+                "pd3-smoke": 1.444,
+                "pd3-tests": 32.506
+              }
+            },
+            "cp314t": {
+              "seconds": 454.351807,
+              "command_seconds": {
+                "core-pip": 1.051,
+                "core-install": 6.523,
+                "core-dependencies": 0.086,
+                "core-pip-check": 0.3,
+                "core-smoke": 0.643,
+                "core-tests": 164.728,
+                "core-polars-install": 2.617,
+                "core-polars-dependencies": 0.068,
+                "core-polars-pip-check": 0.24,
+                "core-polars-smoke": 1.256,
+                "core-polars-tests": 226.63,
+                "pd3-pip": 0.886,
+                "pd3-install": 11.712,
+                "pd3-dependencies": 0.073,
+                "pd3-pip-check": 0.244,
+                "pd3-smoke": 1.469,
+                "pd3-tests": 29.963
+              }
+            },
+            "cp315": {
+              "seconds": 614.346751,
+              "command_seconds": {
+                "core-pip": 0.997,
+                "core-install": 6.885,
+                "core-dependencies": 0.097,
+                "core-pip-check": 0.347,
+                "core-smoke": 0.779,
+                "core-tests": 241.982,
+                "core-polars-install": 3.064,
+                "core-polars-dependencies": 0.098,
+                "core-polars-pip-check": 0.352,
+                "core-polars-smoke": 0.946,
+                "core-polars-tests": 301.479,
+                "pd3-pip": 1.001,
+                "pd3-install": 15.372,
+                "pd3-dependencies": 0.104,
+                "pd3-pip-check": 0.347,
+                "pd3-smoke": 1.401,
+                "pd3-tests": 32.564
+              }
+            },
+            "cp315t": {
+              "seconds": 461.199905,
+              "command_seconds": {
+                "core-pip": 1.043,
+                "core-install": 6.339,
+                "core-dependencies": 0.071,
+                "core-pip-check": 0.257,
+                "core-smoke": 0.596,
+                "core-tests": 175.717,
+                "core-polars-install": 2.32,
+                "core-polars-dependencies": 0.077,
+                "core-polars-pip-check": 0.3,
+                "core-polars-smoke": 1.405,
+                "core-polars-tests": 223.635,
+                "pd3-pip": 0.867,
+                "pd3-install": 11.542,
+                "pd3-dependencies": 0.079,
+                "pd3-pip-check": 0.271,
+                "pd3-smoke": 1.075,
+                "pd3-tests": 30.628
+              }
+            }
+          }
+        }
+      },
+      "attempt": 2,
+      "rerun": "--failed",
+      "jobs_succeeded": 25,
+      "jobs_total": 25,
+      "wheels_passed": 40,
+      "gil_start_import_work": [
+        false,
+        false,
+        false
+      ],
+      "scope": "Public installation functional subset"
+    }
+  },
+  "pages_rollout": {
+    "r16_preview": {
+      "schema": "rstimes-r16-pages-preview-v1",
+      "status": "PASS",
+      "recorded_at": "2026-12-30T08:41:25.790536+00:00",
+      "version": "2.0.0",
+      "product": "f9ce5da29dbaf235de0ef657b0266739ddf295c6",
+      "pr_number": 30,
+      "pr_head_commit": "ed25bda0a75100f1f900008de42b03be9fc3eb25",
+      "actual_workflow_commit": "20b0425a3b2997eb9552652fe4a31b0369955d3b",
+      "run_id": 52703503250,
+      "attempt": 4,
+      "preview_archive": {
+        "name": "github-pages-52703503250-4",
+        "artifact": 18225440080,
+        "sha256": "6a9f023825a33feff92fef7f11aca4e6d1adcdcd41a723338dcbee03f88c218e",
+        "size": 22249761
+      },
+      "site_check": {
+        "status": "pass",
+        "sha256": "431b45d00edc4309f47ccb07ad3398495081090a8eef40ea853ab1c501f08438"
+      },
+      "release_manifest_sha256": "e6662972bfcaeddd4431e9156546e10679f40b2fa660a647e84ee3191cbdd821",
+      "h1": {
+        "nogil314": {
+          "MACOSX_DEPLOYMENT_TARGET": "11.0"
+        },
+        "nogil315": {
+          "MACOSX_DEPLOYMENT_TARGET": "11.0"
+        }
+      }
+    },
+    "earlier_attempts": "Hosted macOS runner queue cancellations with zero steps on the affected jobs.",
+    "stage_a": {
+      "pr": 30,
+      "pr_ci": {
+        "run": 52732261728,
+        "attempt": 6,
+        "success": 15,
+        "skipped": 1,
+        "head": "6b2c992a45822daad3cbc98b5e338b3f0eadf479"
+      },
+      "deploy": {
+        "id": 52748759218,
+        "run_attempt": 3,
+        "head_sha": "7467325443a93da192ae1ebaec5ccfd3eadeea7b",
+        "head_branch": "docs-pages",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/AresJef/rsTimes/actions/runs/52748759218"
+      },
+      "artifact_id": 18245641875,
+      "default": "1.2.0",
+      "live_matches": 21,
+      "live_total": 21
+    },
+    "stage_b": {
+      "pr": 31,
+      "pr_ci": {
+        "run": 52763797797,
+        "attempt": 8,
+        "success": 15,
+        "skipped": 1,
+        "head": "3f56f327f2cb9e1438abaad12d3dcfe11cdfd845"
+      },
+      "deploy": {
+        "id": 52789039595,
+        "run_number": 52,
+        "run_attempt": 11,
+        "head_sha": "c24207b9459afa67c34efeef46d4d5b2e8d6ad86",
+        "event": "push",
+        "head_branch": "docs-pages",
+        "conclusion": "success"
+      },
+      "artifact_id": 18270804520,
+      "default": "2.0.0",
+      "live_matches": 23,
+      "live_total": 23,
+      "versions": [
+        "2.0.0",
+        "1.2.0",
+        "1.1.2",
+        "1.1.1",
+        "1.1.0",
+        "1.0.0"
+      ],
+      "product_functional_conformance_certified": false
+    }
+  },
+  "local_adoption": {
+    "adopted_path": ".local/adopted/2.0.0-f9ce5da2",
+    "manifest_sha256": "e40cc7c3ae3fe6cfd87ae4451a1011c018fade2b6b99ed5c7bb0c49a49893020",
+    "dev_path": ".local/dev/2.0.0-f9ce5da2",
+    "roles": {
+      "core": {
+        "abi": "cp313",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ],
+        "install_seconds": 1.241,
+        "passed": 453,
+        "test_seconds": 0.277
+      },
+      "public-main": {
+        "abi": "cp313",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ],
+        "install_seconds": 1.729,
+        "passed": 577,
+        "test_seconds": 3.556
+      },
+      "public-oracle": {
+        "abi": "cp313",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ],
+        "install_seconds": 1.878,
+        "passed": 577,
+        "test_seconds": 3.705
+      },
+      "cp314": {
+        "abi": "cp314",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ],
+        "install_seconds": 1.817,
+        "passed": 577,
+        "test_seconds": 3.526
+      },
+      "cp314t": {
+        "abi": "cp314t",
+        "gil_start_import_work": [
+          false,
+          false,
+          false
+        ],
+        "install_seconds": 1.916,
+        "passed": 577,
+        "test_seconds": 3.676
+      },
+      "cp315": {
+        "abi": "cp315",
+        "gil_start_import_work": [
+          true,
+          true,
+          true
+        ],
+        "install_seconds": 1.493,
+        "passed": 577,
+        "test_seconds": 3.504
+      },
+      "cp315t": {
+        "abi": "cp315t",
+        "gil_start_import_work": [
+          false,
+          false,
+          false
+        ],
+        "install_seconds": 1.619,
+        "passed": 577,
+        "test_seconds": 3.621
+      }
+    },
+    "oracle_constructor_passes": 50,
+    "pytest_passed": 3965,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "demo_runtime": {
+      "environment": ".local/dev/2.0.0-f9ce5da2/public-oracle",
+      "version": "2.0.0",
+      "release_manifest": "docs/releases/2.0.0/records/release-manifest.json",
+      "environments": {
+        "pddt": ".local/dev/2.0.0-f9ce5da2/public-main"
+      }
+    },
+    "demo_runs_passed": 8,
+    "pages_worktree": ".local/worktrees/pages",
+    "pages_commit": "c24207b9459afa67c34efeef46d4d5b2e8d6ad86"
+  }
+}
